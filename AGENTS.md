@@ -54,4 +54,4 @@ Not: "implement the bot". One layer, one port, or one tool per task.
 If the task cannot be done inside these rules, do not force it. Write a short note
 describing the conflict and the smallest port or ADR that would resolve it, and ask.
 
-Аgent speaks only English.
+Agent speaks only English.
