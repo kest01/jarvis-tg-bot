@@ -15,11 +15,14 @@ import structlog
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from dotenv import load_dotenv
 
-from app.config import ConfigError, Settings
-from app.logging_setup import configure_logging
+from config import ConfigError, Settings
+from logging_setup import configure_logging
 from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
+from infra.llm.routerai import RouterAILLMClient, create_openai_client
+from services.dialog_service import DialogueService
 
 log = structlog.get_logger(__name__)
 
@@ -45,8 +48,15 @@ async def run(settings: Settings) -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
 
+    llm = RouterAILLMClient(create_openai_client(settings.routerai_api_key, settings.routerai_base_url))
+
     dispatcher = Dispatcher()
     dispatcher.update.outer_middleware(AccessMiddleware())
+    dispatcher.workflow_data["dialogue"] = DialogueService(
+        llm=llm,
+        model=settings.default_model,
+        max_tokens=settings.max_tokens_default,
+    )
     dispatcher.include_router(build_router())
 
     stop = asyncio.Event()
@@ -72,6 +82,7 @@ def main() -> None:
     Exits with a message on stderr when configuration is invalid.
     """
     try:
+        load_dotenv()
         settings = Settings.from_env(os.environ)
     except ConfigError as exc:
         sys.exit(f"configuration error: {exc}")
