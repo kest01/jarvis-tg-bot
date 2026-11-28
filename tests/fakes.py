@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from infra.llm.base import LLMReply
+from infra.telegram.base import ChatCleanerError
 
 
 class FakeLLMClient:
@@ -44,3 +45,34 @@ class FakeLLMClient:
     async def list_models(self) -> list[str]:
         """Return the scripted model list."""
         return list(self._models)
+
+
+class FakeChatCleaner:
+    """`ChatCleaner` fake recording every batch. A batch containing any id from `fail_ids`
+    raises `ChatCleanerError`, mimicking Telegram rejecting unknown message ids."""
+
+    def __init__(self, fail_ids: Sequence[int] = ()) -> None:
+        self._fail_ids = set(fail_ids)
+        self.calls: list[dict[str, Any]] = []
+
+    async def delete_messages(self, chat_id: int, message_ids: Sequence[int]) -> None:
+        """Record the batch; raise `ChatCleanerError` if it contains a failing id."""
+        self.calls.append({"chat_id": chat_id, "message_ids": list(message_ids)})
+        if self._fail_ids.intersection(message_ids):
+            raise ChatCleanerError("message to delete not found")
+
+
+class FakeChatCleaner:
+    """`ChatCleaner` fake recording every batch. A batch containing any id from `fail_ids`
+    raises `ChatCleanerError`, mimicking Telegram rejecting unknown message ids."""
+
+    def __init__(self, fail_ids: Sequence[int] = ()) -> None:
+        self._fail_ids = set(fail_ids)
+        self.calls: list[dict[str, Any]] = []
+
+    async def delete_messages(self, chat_id: int, message_ids: Sequence[int]) -> None:
+        """Record the batch; raise `ChatCleanerError` if it contains a failing id."""
+        self.calls.append({"chat_id": chat_id, "message_ids": list(message_ids)})
+        if self._fail_ids.intersection(message_ids):
+            raise ChatCleanerError("message to delete not found")
+

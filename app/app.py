@@ -22,7 +22,9 @@ from logging_setup import configure_logging
 from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
 from infra.llm.routerai import RouterAILLMClient, create_openai_client
+from infra.telegram.aiogram_cleaner import AiogramChatCleaner
 from services.dialog_service import DialogueService
+from services.reset_service import ResetService
 
 log = structlog.get_logger(__name__)
 
@@ -57,6 +59,7 @@ async def run(settings: Settings) -> None:
         model=settings.default_model,
         max_tokens=settings.max_tokens_default,
     )
+    dispatcher.workflow_data["reset"] = ResetService(cleaner=AiogramChatCleaner(bot))
     dispatcher.include_router(build_router())
 
     stop = asyncio.Event()

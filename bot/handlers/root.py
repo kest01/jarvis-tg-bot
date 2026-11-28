@@ -3,6 +3,7 @@
 from aiogram import Router
 
 from bot.handlers.dialogue import router as dialogue_router
+from bot.handlers.reset import router as reset_router
 from bot.handlers.start import router as start_router
 
 
@@ -13,5 +14,6 @@ def build_router() -> Router:
     """
     root = Router(name="root")
     root.include_router(start_router)
+    root.include_router(reset_router)
     root.include_router(dialogue_router)
     return root
