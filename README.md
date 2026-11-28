@@ -41,13 +41,12 @@ Full requirements: [`SPEC.md`](SPEC.md). Rules for contributors and agents:
 ## Quick start
 
 ```bash
-cp .env.example .env          # fill TELEGRAM_BOT_TOKEN, ALLOWED_USER_IDS,
-                              # ROUTERAI_API_KEY, DEFAULT_MODEL
+cp .env.example .env          # fill TELEGRAM_BOT_TOKEN, ROUTERAI_API_KEY, DEFAULT_MODEL
 uv sync
 uv run python -m app          # requires ffmpeg in PATH
 ```
 
-`.env.example` keys: `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_IDS`, `ROUTERAI_API_KEY`,
+`.env.example` keys: `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`,
 `ROUTERAI_BASE_URL`, `DEFAULT_MODEL`, `DB_PATH`, `STT_PROVIDER`, `TARGET_CHATS`,
 `MAX_RUB_PER_DAY`. The full table lives in `SPEC.md` §9.
 

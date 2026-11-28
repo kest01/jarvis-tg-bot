@@ -2,10 +2,14 @@
 
 from aiogram import Router
 
+from bot.handlers.start import router as start_router
+
 
 def build_router() -> Router:
     """Return the root router that the dispatcher is built with.
 
-    Output: an empty `Router`; no handlers are registered in the template.
+    Output: a `Router` with the feature routers included.
     """
-    return Router(name="root")
+    root = Router(name="root")
+    root.include_router(start_router)
+    return root

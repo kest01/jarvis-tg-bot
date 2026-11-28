@@ -8,7 +8,7 @@ Deviations are recorded as ADRs in `docs/adr/NNNN-*.md`.
 Personal Telegram bot: dialogue with a selectable LLM via routerai.ru (OpenAI-compatible API),
 voice input, and (stage 2) actions in the outside world.
 
-- **Users:** single owner; access limited by `ALLOWED_USER_IDS`. Everyone else is ignored and costs nothing.
+- **Users:** single owner; access limited by `OWNER_USER_ID`. Everyone else is ignored and costs nothing.
 - **Out of scope:** multi-tenancy, billing, web UI, inline mode, RAG/vector memory,
   streaming, custom model routing.
 
@@ -27,7 +27,7 @@ voice input, and (stage 2) actions in the outside world.
 **Acceptance:** context holds ≥ 20 turns and survives restart; `/model` takes effect on the next reply;
 30 s voice message is transcribed, and STT failure yields a clear error without crashing;
 photo to non-vision model is refused without an API call; `/reset` clears context but not DB history;
-`/prompt` edits apply immediately and are versioned; non-allowlisted users get no reply and no `usage` rows;
+`/prompt` edits apply immediately and are versioned; non-allowlisted users receive exactly one refusal on `/start` and nothing afterwards, and no `usage` rows are created for them;
 `SIGTERM` exits cleanly with `wal_checkpoint(TRUNCATE)`.
 
 ## 3. Stage 2 — agent
@@ -51,7 +51,7 @@ non-tool models answer normally; cancel sends nothing; invented alias is refused
 
 | Command | Stage | Behavior |
 |---|---|---|
-| `/start`, `/help` | 1 | Greeting, help, current model. |
+| `/start`, `/help` | 1 | Owner (`OWNER_USER_ID = 234436619`): greeting «Добрый день. Меня зовут Джарвис. Чем могу вам помочь?». Any other user: refusal «Этот бот служит только одному человеку, и это не вы», then service denied. Only `/start` gets an answer; all other updates from non-owners are dropped silently. Owner `/help`: greeting, help, current model. |
 | `/model` | 1 | Model keyboard, current marked. |
 | `/reset` | 1 | New session. |
 | `/cancel` | 2 | Cancel current pending action. |
@@ -102,7 +102,7 @@ text ≤ 3800 chars. Errors return to the model as `tool` messages.
 
 | Variable | Required | Default |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_IDS` (CSV), `ROUTERAI_API_KEY`, `DEFAULT_MODEL` | yes | — |
+| `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`, `DEFAULT_MODEL` | yes | — |
 | `ROUTERAI_BASE_URL` | no | `https://routerai.ru/api/v1` |
 | `DB_PATH` / `MAX_DB_SIZE_MB` | no | `/data/app.db` / `4096` |
 | `TARGET_CHATS` (JSON alias → chat id; seeds `chat_targets`) | no | `{}` |
@@ -113,6 +113,8 @@ text ≤ 3800 chars. Errors return to the model as `tool` messages.
 | `SCHEDULER_TICK_SECONDS` / `LOG_LEVEL` | no | `20` / `INFO` |
 
 Secrets only in env; `.env` is gitignored; `.env.example` has empty values.
+
+`OWNER_USER_ID` is a constant `234436619` in `constants.py`, intentionally not configurable.
 
 ## 10. Non-functional
 

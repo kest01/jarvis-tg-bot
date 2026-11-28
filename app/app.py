@@ -18,6 +18,7 @@ from aiogram.enums import ParseMode
 
 from app.config import ConfigError, Settings
 from app.logging_setup import configure_logging
+from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
 
 log = structlog.get_logger(__name__)
@@ -43,7 +44,9 @@ async def run(settings: Settings) -> None:
         token=settings.telegram_bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+
     dispatcher = Dispatcher()
+    dispatcher.update.outer_middleware(AccessMiddleware())
     dispatcher.include_router(build_router())
 
     stop = asyncio.Event()

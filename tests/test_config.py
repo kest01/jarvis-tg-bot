@@ -4,7 +4,6 @@ from app.config import ConfigError, Settings
 
 BASE_ENV: dict[str, str] = {
     "TELEGRAM_BOT_TOKEN": "token",
-    "ALLOWED_USER_IDS": "1, 2",
     "ROUTERAI_API_KEY": "key",
     "DEFAULT_MODEL": "some-model",
 }
@@ -13,7 +12,6 @@ BASE_ENV: dict[str, str] = {
 def test_defaults_are_applied() -> None:
     settings = Settings.from_env(BASE_ENV)
 
-    assert settings.allowed_user_ids == frozenset({1, 2})
     assert settings.routerai_base_url == "https://routerai.ru/api/v1"
     assert settings.db_path == "/data/app.db"
     assert settings.max_tokens_default == 1500
@@ -23,7 +21,7 @@ def test_defaults_are_applied() -> None:
 
 
 @pytest.mark.parametrize(
-    "missing", ["TELEGRAM_BOT_TOKEN", "ALLOWED_USER_IDS", "ROUTERAI_API_KEY", "DEFAULT_MODEL"]
+    "missing", ["TELEGRAM_BOT_TOKEN", "ROUTERAI_API_KEY", "DEFAULT_MODEL"]
 )
 def test_required_variables_are_enforced(missing: str) -> None:
     env = {key: value for key, value in BASE_ENV.items() if key != missing}
@@ -42,12 +40,6 @@ def test_target_chats_parsed_from_json() -> None:
 def test_target_chats_rejects_invalid_values(raw: str) -> None:
     with pytest.raises(ConfigError, match="TARGET_CHATS"):
         Settings.from_env({**BASE_ENV, "TARGET_CHATS": raw})
-
-
-@pytest.mark.parametrize("raw", ["abc", "1,x", " , "])
-def test_allowlist_rejects_invalid_values(raw: str) -> None:
-    with pytest.raises(ConfigError, match="ALLOWED_USER_IDS"):
-        Settings.from_env({**BASE_ENV, "ALLOWED_USER_IDS": raw})
 
 
 def test_invalid_log_level_is_rejected() -> None:

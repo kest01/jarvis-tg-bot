@@ -34,16 +34,6 @@ def _int(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-def _allowed_user_ids(raw: str) -> frozenset[int]:
-    try:
-        ids = frozenset(int(part) for part in raw.split(",") if part.strip())
-    except ValueError as exc:
-        raise ConfigError("ALLOWED_USER_IDS must be a comma-separated list of integers") from exc
-    if not ids:
-        raise ConfigError("ALLOWED_USER_IDS must contain at least one user id")
-    return ids
-
-
 def _target_chats(raw: str) -> dict[str, int]:
     if not raw.strip():
         return {}
@@ -71,7 +61,6 @@ class Settings:
     """Typed runtime configuration. Secrets come only from the environment."""
 
     telegram_bot_token: str
-    allowed_user_ids: frozenset[int]
     routerai_api_key: str
     default_model: str
     routerai_base_url: str = DEFAULT_ROUTERAI_BASE_URL
@@ -98,7 +87,6 @@ class Settings:
         """
         return cls(
             telegram_bot_token=_required(env, "TELEGRAM_BOT_TOKEN"),
-            allowed_user_ids=_allowed_user_ids(_required(env, "ALLOWED_USER_IDS")),
             routerai_api_key=_required(env, "ROUTERAI_API_KEY"),
             default_model=_required(env, "DEFAULT_MODEL"),
             routerai_base_url=env.get("ROUTERAI_BASE_URL", "").strip() or DEFAULT_ROUTERAI_BASE_URL,
