@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import html
 
+import structlog
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message
 
+from bot.formatting import markdown_to_telegram_html
 from constants import LLM_ERROR_TEXT
 from services.dialog_service import DialogueError, DialogueService
+
+log = structlog.get_logger(__name__)
 
 router = Router(name="dialogue")
 
@@ -22,7 +27,8 @@ async def on_text(message: Message, dialogue: DialogueService) -> None:
     """Answer a plain text message with the default model.
 
     Inputs: owner's text message that is not a command; injected `DialogueService`.
-    Output: none; sends the model reply (HTML-escaped) or `LLM_ERROR_TEXT` on failure.
+    Output: none; sends the model reply converted from Markdown to Telegram HTML, or
+    `LLM_ERROR_TEXT` on failure. If Telegram rejects the HTML, the reply is sent escaped as plain text.
     Failure: `DialogueError` is turned into a user message; other errors propagate to aiogram
     and do not stop polling.
     """
@@ -34,4 +40,8 @@ async def on_text(message: Message, dialogue: DialogueService) -> None:
     except DialogueError:
         await message.answer(LLM_ERROR_TEXT)
         return
-    await message.answer(html.escape(reply))
+    try:
+        await message.answer(markdown_to_telegram_html(reply))
+    except TelegramBadRequest as exc:
+        log.warning("telegram_html_rejected", error=str(exc))
+        await message.answer(html.escape(reply))
