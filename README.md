@@ -13,7 +13,7 @@ Python 3.12 · aiogram 3 · OpenAI SDK · SQLite · Docker on [Amvera](https://a
 - `/model` — inline keyboard to switch models; choice stored per chat.
 - Text, images (vision-capable models), voice (ffmpeg → STT → text).
 - Configurable system prompt, editable with `/prompt`.
-- `/reset`, `/usage`, daily spend cap, allowlist of users.
+- `/reset`, allowlist of users.
 
 ## Stage 2 — agent
 
@@ -48,7 +48,7 @@ uv run python -m app          # requires ffmpeg in PATH
 
 `.env.example` keys: `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`,
 `ROUTERAI_BASE_URL`, `DEFAULT_MODEL`, `DB_PATH`, `STT_PROVIDER`, `TARGET_CHATS`,
-`MAX_RUB_PER_DAY`. The full table lives in `SPEC.md` §9.
+The full table lives in `SPEC.md` §9.
 
 ## Deployment (Amvera)
 

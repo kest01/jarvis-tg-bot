@@ -36,7 +36,7 @@ stage 2 is tool calling (send to chat, scheduled messages).
 ## Task shape that works
 
 > "Implement `infra/llm/base.py` and `infra/llm/routerai.py`, plus a fake in
-> `tests/fakes.py` and a test that the reply maps tokens correctly."
+> `tests/fakes.py` and a test that the adapter maps the model reply correctly."
 
 Not: "implement the bot". One layer, one port, or one tool per task.
 

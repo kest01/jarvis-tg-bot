@@ -40,7 +40,6 @@ Every outbound call (LLM, STT, Telegram files, DB) has a `Protocol` in `infra/*/
 - Single client: `AsyncOpenAI` in `infra/llm/routerai.py`, `base_url` from `ROUTERAI_BASE_URL`.
   No direct `httpx` calls to model APIs.
 - Always pass `max_tokens` (SPEC §6).
-- Usage recording is best-effort: a failure is logged and never fails the reply.
 - A tool with `requires_confirmation = true` is any tool that sends, pays, or mutates external
   state (FR-2.5).
 

@@ -21,12 +21,11 @@ voice input, and (stage 2) actions in the outside world.
 | FR-1.6 | `/reset` starts a new `session_id` and clears `summary`; old messages are kept in the database but excluded from the new session's context. |
 | FR-1.8 | Context always includes an environment block: current date/time with user's UTC offset, user name, chat id, model. |
 | FR-1.9 | Replies split at paragraph boundaries to fit the Telegram message limit; HTML formatting. |
-| FR-1.10 | `/usage` shows requests, tokens, cost for today and 30 days. Requests are rejected above `MAX_RUB_PER_DAY`. |
 
 **Acceptance:** context holds ≥ 20 turns and survives restart; `/model` takes effect on the next reply;
 30 s voice message is transcribed, and STT failure yields a clear error without crashing;
 photo to non-vision model is refused without an API call; `/reset` clears context but keeps DB history;
-non-allowlisted users receive exactly one refusal on `/start` and nothing afterwards, and no `usage` rows are created for them;
+non-allowlisted users receive exactly one refusal on `/start` and nothing afterwards;
 `SIGTERM` exits cleanly with `wal_checkpoint(TRUNCATE)`.
 
 ## 3. Stage 2 — agent
@@ -60,7 +59,7 @@ Tables: `chats`, `messages`, `tool_audit`.
 
 ## 6. Ports (`Protocol` in `infra/*/base.py`)
 
-- `LLMClient.complete(model, messages, tools, max_tokens, temperature) -> LLMReply(content, tool_calls, tokens_in, tokens_out, raw)`; `list_models()`.
+- `LLMClient.complete(model, messages, tools, max_tokens, temperature) -> LLMReply(content, tool_calls, raw)`; `list_models()`.
 - `Transcriber.transcribe(audio, filename) -> Transcript(text, language, duration_sec)`.
 - `Tool`: `name`, `description`, `parameters` (JSON Schema), `requires_capability`,
   `execute(ctx, **kwargs) -> ToolResult(ok, summary, data)`.
@@ -92,7 +91,7 @@ Errors return to the model as `tool` messages.
 | `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`, `DEFAULT_MODEL` | yes | — |
 | `ROUTERAI_BASE_URL` | no | `https://routerai.ru/api/v1` |
 | `DB_PATH` / `MAX_DB_SIZE_MB` | no | `/data/app.db` / `4096` |
-| `MAX_TOKENS_DEFAULT` / `MAX_RUB_PER_DAY` | no | `1500` / `100` |
+| `MAX_TOKENS_DEFAULT` | no | `1500` |
 | `RATE_LIMIT_SECONDS` | no | `3` |
 | `CONTEXT_TOKEN_BUDGET` / `SUMMARY_TRIGGER_MESSAGES` | no | `24000` / `40` |
 | `RETENTION_DAYS_HISTORY` / `RETENTION_DAYS_AUDIT` | no | `180` / `90` |
@@ -106,13 +105,12 @@ Secrets only in env; `.env` is gitignored; `.env.example` has empty values.
 
 - **Restart-safe:** no meaningful in-memory state. On SIGTERM: stop polling, cancel tasks,
   `wal_checkpoint(TRUNCATE)`, dispose engine.
-- **Cost:** every LLM call recorded in `usage`; missing prices → cost NULL, tokens still counted.
 - **Errors:** short Russian message to the user, structured JSON log (`structlog`) with
   `chat_id`, `tool`, `model`, duration. A handler failure never stops polling.
 - **Logs:** stdout only; secrets masked.
 - **Latency:** typing indicator before the LLM call; timeouts: LLM 120 s, STT 60 s.
 - **Telegram limits:** file ≤ 20 MB, audio ≤ 300 s, replies ≤ 4096 chars per message.
-- **Retention (daily):** delete `messages` older than `RETENTION_DAYS_HISTORY`, `usage`/`tool_audit`
+- **Retention (daily):** delete `messages` older than `RETENTION_DAYS_HISTORY`, `tool_audit`
   older than `RETENTION_DAYS_AUDIT`; weekly `VACUUM` if `freelist_count / page_count` > 0.2.
 - **Backup (daily):** `VACUUM INTO '/data/backups/app-YYYYMMDD.db'`, keep 3.
 - **Deploy:** Docker on Amvera, long polling, persistent disk at `/data`.
