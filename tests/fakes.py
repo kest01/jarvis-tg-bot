@@ -47,6 +47,22 @@ class FakeLLMClient:
         return list(self._models)
 
 
+class FakeDatabase:
+    """Database lifecycle fake recording initialization, checkpoint, and close calls."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def initialize(self) -> None:
+        self.calls.append("initialize")
+
+    async def checkpoint(self) -> None:
+        self.calls.append("checkpoint")
+
+    async def close(self) -> None:
+        self.calls.append("close")
+
+
 class FakeChatCleaner:
     """`ChatCleaner` fake recording every batch. A batch containing any id from `fail_ids`
     raises `ChatCleanerError`, mimicking Telegram rejecting unknown message ids."""
@@ -60,19 +76,3 @@ class FakeChatCleaner:
         self.calls.append({"chat_id": chat_id, "message_ids": list(message_ids)})
         if self._fail_ids.intersection(message_ids):
             raise ChatCleanerError("message to delete not found")
-
-
-class FakeChatCleaner:
-    """`ChatCleaner` fake recording every batch. A batch containing any id from `fail_ids`
-    raises `ChatCleanerError`, mimicking Telegram rejecting unknown message ids."""
-
-    def __init__(self, fail_ids: Sequence[int] = ()) -> None:
-        self._fail_ids = set(fail_ids)
-        self.calls: list[dict[str, Any]] = []
-
-    async def delete_messages(self, chat_id: int, message_ids: Sequence[int]) -> None:
-        """Record the batch; raise `ChatCleanerError` if it contains a failing id."""
-        self.calls.append({"chat_id": chat_id, "message_ids": list(message_ids)})
-        if self._fail_ids.intersection(message_ids):
-            raise ChatCleanerError("message to delete not found")
-

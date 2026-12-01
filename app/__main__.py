@@ -1,6 +1,6 @@
 """Module entrypoint: `python -m app`."""
 
-from app import main
+from app.app import main
 
 if __name__ == "__main__":
     main()

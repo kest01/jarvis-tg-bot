@@ -15,12 +15,14 @@ import structlog
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from app.config import ConfigError, Settings
 from dotenv import load_dotenv
+from app.logging_setup import configure_logging
 
-from config import ConfigError, Settings
-from logging_setup import configure_logging
 from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
+from infra.db.base import Database
+from infra.db.sqlite import SQLiteDatabase
 from infra.llm.routerai import RouterAILLMClient, create_openai_client
 from infra.telegram.aiogram_cleaner import AiogramChatCleaner
 from services.dialog_service import DialogueService
@@ -45,37 +47,56 @@ async def run(settings: Settings) -> None:
     Output: none; returns after shutdown.
     Failure: exceptions raised by polling propagate after the bot session is closed.
     """
-    bot = Bot(
-        token=settings.telegram_bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
-
-    llm = RouterAILLMClient(create_openai_client(settings.routerai_api_key, settings.routerai_base_url))
-
-    dispatcher = Dispatcher()
-    dispatcher.update.outer_middleware(AccessMiddleware())
-    dispatcher.workflow_data["dialogue"] = DialogueService(
-        llm=llm,
-        model=settings.default_model,
-        max_tokens=settings.max_tokens_default,
-    )
-    dispatcher.workflow_data["reset"] = ResetService(cleaner=AiogramChatCleaner(bot))
-    dispatcher.include_router(build_router())
-
-    stop = asyncio.Event()
-    _install_signal_handlers(stop)
-
-    polling = asyncio.create_task(dispatcher.start_polling(bot, handle_signals=False))
-    stopper = asyncio.create_task(stop.wait())
+    database: Database = SQLiteDatabase(settings.db_path)
+    bot: Bot | None = None
+    database_initialized = False
     try:
-        await asyncio.wait({polling, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        bot = Bot(
+            token=settings.telegram_bot_token,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
+        await database.initialize()
+        database_initialized = True
+
+        llm = RouterAILLMClient(
+            create_openai_client(settings.routerai_api_key, settings.routerai_base_url)
+        )
+
+        dispatcher = Dispatcher()
+        dispatcher.update.outer_middleware(AccessMiddleware())
+        dispatcher.workflow_data["dialogue"] = DialogueService(
+            llm=llm,
+            model=settings.default_model,
+            max_tokens=settings.max_tokens_default,
+        )
+        dispatcher.workflow_data["reset"] = ResetService(cleaner=AiogramChatCleaner(bot))
+        dispatcher.include_router(build_router())
+
+        stop = asyncio.Event()
+        _install_signal_handlers(stop)
+
+        polling = asyncio.create_task(dispatcher.start_polling(bot, handle_signals=False))
+        stopper = asyncio.create_task(stop.wait())
+        try:
+            await asyncio.wait({polling, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            log.info("shutdown_started")
+            polling.cancel()
+            stopper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await polling
+            with contextlib.suppress(asyncio.CancelledError):
+                await stopper
     finally:
-        log.info("shutdown_started")
-        polling.cancel()
-        stopper.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await polling
-        await bot.session.close()
+        try:
+            if bot is not None:
+                await bot.session.close()
+        finally:
+            try:
+                if database_initialized:
+                    await database.checkpoint()
+            finally:
+                await database.close()
         log.info("shutdown_complete")
 
 

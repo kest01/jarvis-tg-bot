@@ -55,3 +55,4 @@ If the task cannot be done inside these rules, do not force it. Write a short no
 describing the conflict and the smallest port or ADR that would resolve it, and ask.
 
 Agent speaks only English.
+Use `.venv\Scripts\python.exe` as Python interpreter.
