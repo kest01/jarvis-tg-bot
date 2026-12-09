@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug: python -m app",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ]
+}

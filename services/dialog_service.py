@@ -48,22 +48,25 @@ class DialogueService:
         user_id: int,
         tg_message_id: int | None = None,
     ) -> str:
-        """Answer the user text and persist the user and assistant messages.
+        """Answer the user text using persisted history and persist the completed turn.
 
         Inputs: non-empty user text, Telegram chat id, owner user id, optional Telegram
         message id of the incoming message.
         Output: the model reply, stripped of surrounding whitespace.
         Failure: raises `DialogueError` when the provider call fails or returns no text.
-        A history write failure is logged and does not block the reply.
+        History read/write failures are logged and do not block the reply; if the incoming
+        message cannot be read back, it is still sent to the model once.
         """
         log.info("User request", tg_chat_id=tg_chat_id, user_text=user_text)
         chat = await self._ensure_chat(tg_chat_id, user_id)
         await self._store(chat_id=chat.id, role="user", text=user_text, tg_message_id=tg_message_id)
 
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_text},
-        ]
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        history = await self._history(chat)
+        messages.extend(history)
+        if not history or history[-1] != {"role": "user", "content": user_text}:
+            messages.append({"role": "user", "content": user_text})
+
         try:
             result = await self._llm.complete(
                 model=self._model,
@@ -101,6 +104,27 @@ class DialogueService:
         except RepositoryError as exc:
             log.error("dialogue_chat_failed", tg_chat_id=tg_chat_id, error=str(exc))
             raise DialogueError(str(exc)) from exc
+
+    async def _history(self, chat: ChatRecord) -> list[dict[str, object]]:
+        """Load chronological model messages from the database, or none on read failure."""
+        try:
+            stored_messages = await self._repository.list_messages(
+                chat_id=chat.id,
+                limit=chat.max_context_messages,
+            )
+        except RepositoryError as exc:
+            log.error("dialogue_history_failed", chat_id=chat.id, error=str(exc))
+            return []
+
+        messages: list[dict[str, object]] = []
+        for message in stored_messages:
+            parts = message.content
+            if len(parts) == 1 and parts[0].get("type") == "text":
+                content: object = parts[0].get("text", "")
+            else:
+                content = parts
+            messages.append({"role": message.role, "content": content})
+        return messages
 
     async def _store(
         self,

@@ -14,7 +14,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from infra.db.base import ChatRecord, RepositoryError
+from infra.db.base import ChatRecord, MessageRecord, RepositoryError
 from infra.db.models import Base, Chat, Message
 
 # Roles accepted by the OpenAI message format and written by the dialogue service.
@@ -173,14 +173,47 @@ class SQLiteChatRepository:
             raise RepositoryError("inserted message id is unavailable")
         return int(message_id)
 
+    async def list_messages(self, chat_id: int, limit: int) -> list[MessageRecord]:
+        """Read a bounded chat history, oldest first, excluding tool-role messages."""
+        if limit < 1:
+            raise RepositoryError("message history limit must be positive")
+
+        try:
+            async with self._engine.connect() as connection:
+                rows = (
+                    await connection.execute(
+                        select(Message.id, Message.role, Message.content_json)
+                        .where(Message.chat_id == chat_id, Message.role != "tool")
+                        .order_by(Message.id.desc())
+                        .limit(limit)
+                    )
+                ).all()
+        except SQLAlchemyError as exc:
+            raise RepositoryError(str(exc)) from exc
+
+        messages: list[MessageRecord] = []
+        for row in reversed(rows):
+            try:
+                content = json.loads(row.content_json)
+            except (json.JSONDecodeError, TypeError) as exc:
+                raise RepositoryError(f"message {row.id} has invalid JSON content") from exc
+            if not isinstance(content, list) or not all(isinstance(part, dict) for part in content):
+                raise RepositoryError(f"message {row.id} has invalid content parts")
+            messages.append(MessageRecord(id=row.id, role=row.role, content=content))
+        return messages
+
     async def _select_chat(self, tg_chat_id: int) -> ChatRecord | None:
         """Read one chat row by Telegram chat id; `None` when it does not exist yet."""
         async with self._engine.connect() as connection:
             row = (
                 await connection.execute(
-                    select(Chat.id, Chat.tg_chat_id, Chat.session_id, Chat.model_code).where(
-                        Chat.tg_chat_id == tg_chat_id
-                    )
+                    select(
+                        Chat.id,
+                        Chat.tg_chat_id,
+                        Chat.session_id,
+                        Chat.model_code,
+                        Chat.max_context_messages,
+                    ).where(Chat.tg_chat_id == tg_chat_id)
                 )
             ).first()
         if row is None:
@@ -190,4 +223,5 @@ class SQLiteChatRepository:
             tg_chat_id=row.tg_chat_id,
             session_id=row.session_id,
             model_code=row.model_code,
+            max_context_messages=row.max_context_messages,
         )

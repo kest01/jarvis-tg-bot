@@ -7,6 +7,8 @@ import unittest
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from constants import SYSTEM_PROMPT
+from infra.db.base import RepositoryError
 from infra.llm.base import LLMError, LLMReply
 from services.dialog_service import DialogueError, DialogueService
 from tests.fakes import FakeChatRepository, FakeLLMClient
@@ -30,6 +32,11 @@ class _FailingLLMClient(FakeLLMClient):
 
 def _answer(service: DialogueService, text: str = "Hi") -> str:
     return asyncio.run(service.reply(user_text=text, tg_chat_id=555, user_id=234436619))
+
+
+class _HistoryFailingChatRepository(FakeChatRepository):
+    async def list_messages(self, chat_id: int, limit: int) -> list[Any]:
+        raise RepositoryError("history read failed")
 
 
 class DialogueServiceTest(unittest.TestCase):
@@ -68,7 +75,72 @@ class DialogueServiceTest(unittest.TestCase):
         self.assertEqual(repository.messages[0]["tg_message_id"], 77)
         self.assertEqual(repository.messages[1]["content"], [{"type": "text", "text": "Hello"}])
         self.assertIsNone(repository.messages[1]["tg_message_id"])
-        self.assertEqual(repository.calls, ["get_or_create_chat", "add_message", "add_message"])
+        self.assertEqual(
+            repository.calls,
+            ["get_or_create_chat", "add_message", "list_messages", "add_message"],
+        )
+
+    def test_sends_persisted_history_after_system_prompt_in_chronological_order(self) -> None:
+        repository = FakeChatRepository()
+        llm = FakeLLMClient(replies=[_reply("First answer"), _reply("Second answer")])
+        service = DialogueService(llm=llm, repository=repository, model="m", max_tokens=10)
+
+        _answer(service, "First question")
+        _answer(service, "Second question")
+
+        self.assertEqual(
+            llm.calls[1]["messages"],
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": "First question"},
+                {"role": "assistant", "content": "First answer"},
+                {"role": "user", "content": "Second question"},
+            ],
+        )
+
+    def test_new_service_reads_history_saved_by_previous_service(self) -> None:
+        repository = FakeChatRepository()
+        first_service = DialogueService(
+            llm=FakeLLMClient(replies=[_reply("Saved answer")]),
+            repository=repository,
+            model="m",
+            max_tokens=10,
+        )
+        _answer(first_service, "Saved question")
+
+        llm = FakeLLMClient(replies=[_reply("New answer")])
+        new_service = DialogueService(llm=llm, repository=repository, model="m", max_tokens=10)
+        _answer(new_service, "Question after restart")
+
+        self.assertEqual(
+            llm.calls[0]["messages"][1:-1],
+            [
+                {"role": "user", "content": "Saved question"},
+                {"role": "assistant", "content": "Saved answer"},
+            ],
+        )
+        self.assertEqual(
+            llm.calls[0]["messages"][-1],
+            {"role": "user", "content": "Question after restart"},
+        )
+
+    def test_history_read_failure_still_sends_current_message_once(self) -> None:
+        llm = FakeLLMClient(replies=[_reply("Hello")])
+        service = DialogueService(
+            llm=llm,
+            repository=_HistoryFailingChatRepository(),
+            model="m",
+            max_tokens=10,
+        )
+
+        self.assertEqual(_answer(service), "Hello")
+        self.assertEqual(
+            llm.calls[0]["messages"],
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": "Hi"},
+            ],
+        )
 
     def test_chat_is_created_once_for_repeated_messages(self) -> None:
         repository = FakeChatRepository()

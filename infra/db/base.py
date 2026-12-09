@@ -13,12 +13,22 @@ class RepositoryError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class ChatRecord:
-    """Persisted chat identity: internal id, current session epoch, selected model."""
+    """Persisted chat identity, current session epoch, model, and context size."""
 
     id: int
     tg_chat_id: int
     session_id: str
     model_code: str
+    max_context_messages: int
+
+
+@dataclass(frozen=True, slots=True)
+class MessageRecord:
+    """One persisted OpenAI-format message."""
+
+    id: int
+    role: str
+    content: list[dict[str, Any]]
 
 
 class Database(Protocol):
@@ -69,5 +79,15 @@ class ChatRepository(Protocol):
         Inputs: internal chat id, OpenAI role, content parts, optional Telegram message id.
         Output: id of the inserted `messages` row.
         Failure: raises `RepositoryError` when the role is unsupported or the write fails.
+        """
+        ...
+
+    async def list_messages(self, chat_id: int, limit: int) -> list[MessageRecord]:
+        """Return the latest model-eligible chat messages in chronological order.
+
+        Inputs: internal chat id and a positive maximum number of rows to read. Tool-role
+        messages are excluded from model context as required by SPEC §8.
+        Output: at most `limit` messages, oldest first.
+        Failure: raises `RepositoryError` when the rows cannot be read or decoded.
         """
         ...

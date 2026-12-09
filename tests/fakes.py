@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from infra.db.base import ChatRecord, RepositoryError
+from infra.db.base import ChatRecord, MessageRecord, RepositoryError
 from infra.llm.base import LLMReply
 from infra.telegram.base import ChatCleanerError
 
@@ -85,6 +85,7 @@ class FakeChatRepository:
                 tg_chat_id=tg_chat_id,
                 session_id=f"session-{len(self.chats) + 1}",
                 model_code=model_code,
+                max_context_messages=30,
             )
             self.chats[tg_chat_id] = chat
         return chat
@@ -117,6 +118,25 @@ class FakeChatRepository:
             }
         )
         return message_id
+
+    async def list_messages(self, chat_id: int, limit: int) -> list[MessageRecord]:
+        """Return the latest in-memory non-tool messages in chronological order."""
+        self.calls.append("list_messages")
+        if limit < 1:
+            raise RepositoryError("message history limit must be positive")
+        eligible = [
+            message
+            for message in self.messages
+            if message["chat_id"] == chat_id and message["role"] != "tool"
+        ]
+        return [
+            MessageRecord(
+                id=message["id"],
+                role=message["role"],
+                content=[dict(part) for part in message["content"]],
+            )
+            for message in eligible[-limit:]
+        ]
 
 
 class FakeChatCleaner:

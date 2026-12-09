@@ -150,5 +150,77 @@ class AddMessageTest(_DatabaseTestCase):
             self._run(scenario)
 
 
+class ListMessagesTest(_DatabaseTestCase):
+    def test_returns_latest_messages_in_chronological_order(self) -> None:
+        async def scenario() -> list[object]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            for role, text_value in (
+                ("user", "old"),
+                ("assistant", "older answer"),
+                ("user", "new"),
+            ):
+                await self.repository.add_message(
+                    chat_id=chat.id,
+                    role=role,
+                    content=[{"type": "text", "text": text_value}],
+                )
+            return await self.repository.list_messages(chat_id=chat.id, limit=2)
+
+        messages = self._run(scenario)
+
+        self.assertEqual([message.role for message in messages], ["assistant", "user"])
+        self.assertEqual(
+            [message.content for message in messages],
+            [
+                [{"type": "text", "text": "older answer"}],
+                [{"type": "text", "text": "new"}],
+            ],
+        )
+
+    def test_excludes_tool_messages_and_other_chats(self) -> None:
+        async def scenario() -> list[object]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            other_chat = await self.repository.get_or_create_chat(1002, 42, "m")
+            for target_chat, role, text_value in (
+                (chat, "user", "included"),
+                (chat, "tool", "excluded"),
+                (other_chat, "user", "other chat"),
+            ):
+                await self.repository.add_message(
+                    chat_id=target_chat.id,
+                    role=role,
+                    content=[{"type": "text", "text": text_value}],
+                )
+            return await self.repository.list_messages(chat_id=chat.id, limit=30)
+
+        messages = self._run(scenario)
+
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].role, "user")
+        self.assertEqual(messages[0].content, [{"type": "text", "text": "included"}])
+
+    def test_preserves_multimodal_content_parts(self) -> None:
+        content = [
+            {"type": "text", "text": "Describe this"},
+            {"type": "image_url", "image_url": {"url": "https://example.com/image.jpg"}},
+        ]
+
+        async def scenario() -> list[object]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            await self.repository.add_message(chat_id=chat.id, role="user", content=content)
+            return await self.repository.list_messages(chat_id=chat.id, limit=30)
+
+        messages = self._run(scenario)
+
+        self.assertEqual(messages[0].content, content)
+
+    def test_rejects_non_positive_limit(self) -> None:
+        async def scenario() -> None:
+            await self.repository.list_messages(chat_id=1, limit=0)
+
+        with self.assertRaises(RepositoryError):
+            self._run(scenario)
+
+
 if __name__ == "__main__":
     unittest.main()
