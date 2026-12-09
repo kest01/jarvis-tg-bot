@@ -1,15 +1,34 @@
-"""Async SQLite adapter and schema initialization."""
+"""Async SQLite adapter, schema initialization and chat/message persistence."""
 
 from __future__ import annotations
 
+import json
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, insert, select, update
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from infra.db.models import Base
+from infra.db.base import ChatRecord, RepositoryError
+from infra.db.models import Base, Chat, Message
+
+# Roles accepted by the OpenAI message format and written by the dialogue service.
+ALLOWED_MESSAGE_ROLES = frozenset({"system", "user", "assistant", "tool"})
+
+
+def utc_now_iso() -> str:
+    """Return the current UTC instant as an ISO-8601 string with a `Z` suffix (SPEC §5)."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_session_id() -> str:
+    """Return an opaque dialogue-session identifier (SPEC §11, `chats.session_id`)."""
+    return uuid.uuid4().hex
 
 
 class SQLiteDatabase:
@@ -51,3 +70,124 @@ class SQLiteDatabase:
     async def close(self) -> None:
         """Dispose the engine and close all pooled connections."""
         await self.engine.dispose()
+
+
+class SQLiteChatRepository:
+    """`ChatRepository` adapter storing chats and messages in the SPEC SQLite schema.
+
+    Each call opens a short transaction; no session outlives a single operation (01-arch §6).
+    """
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def get_or_create_chat(
+        self,
+        tg_chat_id: int,
+        user_id: int,
+        model_code: str,
+    ) -> ChatRecord:
+        """Return the chat row for `tg_chat_id`, inserting it when absent.
+
+        Inputs: Telegram chat id, owner user id, model code for a new chat.
+        Output: `ChatRecord` with the internal id, `session_id` and `model_code`.
+        Failure: raises `RepositoryError` when the row cannot be read or written.
+        """
+        try:
+            existing = await self._select_chat(tg_chat_id)
+            if existing is not None:
+                return existing
+
+            now = utc_now_iso()
+            session_id = new_session_id()
+            async with self._engine.begin() as connection:
+                await connection.execute(
+                    insert(Chat).values(
+                        tg_chat_id=tg_chat_id,
+                        user_id=user_id,
+                        model_code=model_code,
+                        summary=None,
+                        summary_upto_message_id=None,
+                        session_id=session_id,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            created = await self._select_chat(tg_chat_id)
+        except IntegrityError:
+            # A concurrent writer created the row first; use the stored one.
+            try:
+                concurrent = await self._select_chat(tg_chat_id)
+            except SQLAlchemyError as exc:
+                raise RepositoryError(str(exc)) from exc
+            if concurrent is None:
+                raise RepositoryError("chat row disappeared after a write conflict") from None
+            return concurrent
+        except SQLAlchemyError as exc:
+            raise RepositoryError(str(exc)) from exc
+
+        if created is None:
+            raise RepositoryError("chat row could not be read after creation")
+        return created
+
+    async def add_message(
+        self,
+        chat_id: int,
+        role: str,
+        content: Sequence[Mapping[str, Any]],
+        tg_message_id: int | None = None,
+    ) -> int:
+        """Append one message with OpenAI-format content parts and return its id.
+
+        Inputs: internal chat id, role, non-empty content parts, optional Telegram message id.
+        Output: id of the inserted `messages` row.
+        Failure: raises `RepositoryError` for an unsupported role, empty content or write error.
+        """
+        if role not in ALLOWED_MESSAGE_ROLES:
+            raise RepositoryError(f"unsupported message role: {role!r}")
+        parts = list(content)
+        if not parts:
+            raise RepositoryError("message content must not be empty")
+
+        now = utc_now_iso()
+        payload = json.dumps(parts, ensure_ascii=False)
+        try:
+            async with self._engine.begin() as connection:
+                result = await connection.execute(
+                    insert(Message).values(
+                        chat_id=chat_id,
+                        role=role,
+                        content_json=payload,
+                        tg_message_id=tg_message_id,
+                        created_at=now,
+                    )
+                )
+                message_id = result.inserted_primary_key[0]
+                await connection.execute(
+                    update(Chat).where(Chat.id == chat_id).values(updated_at=now)
+                )
+        except SQLAlchemyError as exc:
+            raise RepositoryError(str(exc)) from exc
+
+        if message_id is None:
+            raise RepositoryError("inserted message id is unavailable")
+        return int(message_id)
+
+    async def _select_chat(self, tg_chat_id: int) -> ChatRecord | None:
+        """Read one chat row by Telegram chat id; `None` when it does not exist yet."""
+        async with self._engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    select(Chat.id, Chat.tg_chat_id, Chat.session_id, Chat.model_code).where(
+                        Chat.tg_chat_id == tg_chat_id
+                    )
+                )
+            ).first()
+        if row is None:
+            return None
+        return ChatRecord(
+            id=row.id,
+            tg_chat_id=row.tg_chat_id,
+            session_id=row.session_id,
+            model_code=row.model_code,
+        )

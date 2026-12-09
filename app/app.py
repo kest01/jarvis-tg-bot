@@ -15,14 +15,14 @@ import structlog
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from app.config import ConfigError, Settings
 from dotenv import load_dotenv
-from app.logging_setup import configure_logging
 
+from app.config import ConfigError, Settings
+from app.logging_setup import configure_logging
 from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
 from infra.db.base import Database
-from infra.db.sqlite import SQLiteDatabase
+from infra.db.sqlite import SQLiteChatRepository, SQLiteDatabase
 from infra.llm.routerai import RouterAILLMClient, create_openai_client
 from infra.telegram.aiogram_cleaner import AiogramChatCleaner
 from services.dialog_service import DialogueService
@@ -47,7 +47,9 @@ async def run(settings: Settings) -> None:
     Output: none; returns after shutdown.
     Failure: exceptions raised by polling propagate after the bot session is closed.
     """
-    database: Database = SQLiteDatabase(settings.db_path)
+    sqlite = SQLiteDatabase(settings.db_path)
+    database: Database = sqlite
+    repository = SQLiteChatRepository(sqlite.engine)
     bot: Bot | None = None
     database_initialized = False
     try:
@@ -66,6 +68,7 @@ async def run(settings: Settings) -> None:
         dispatcher.update.outer_middleware(AccessMiddleware())
         dispatcher.workflow_data["dialogue"] = DialogueService(
             llm=llm,
+            repository=repository,
             model=settings.default_model,
             max_tokens=settings.max_tokens_default,
         )

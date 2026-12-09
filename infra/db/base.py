@@ -1,8 +1,24 @@
-"""Database lifecycle port for application startup and shutdown."""
+"""Database ports: lifecycle, chat/message persistence (SPEC §5)."""
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+
+class RepositoryError(Exception):
+    """Raised by a repository adapter when a read or write cannot be completed."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChatRecord:
+    """Persisted chat identity: internal id, current session epoch, selected model."""
+
+    id: int
+    tg_chat_id: int
+    session_id: str
+    model_code: str
 
 
 class Database(Protocol):
@@ -18,4 +34,40 @@ class Database(Protocol):
 
     async def close(self) -> None:
         """Dispose the database engine and its pooled connections."""
+        ...
+
+
+class ChatRepository(Protocol):
+    """Port for persisting chats and their OpenAI-format messages (SPEC §5).
+
+    Messages carry content parts, never binary data; timestamps are ISO-8601 UTC strings.
+    """
+
+    async def get_or_create_chat(
+        self,
+        tg_chat_id: int,
+        user_id: int,
+        model_code: str,
+    ) -> ChatRecord:
+        """Return the chat row for `tg_chat_id`, creating it on first sight.
+
+        Inputs: Telegram chat id, owner user id, default model code for a new chat.
+        Output: `ChatRecord` with the internal id and the initial `session_id`.
+        Failure: raises `RepositoryError` when the row cannot be read or written.
+        """
+        ...
+
+    async def add_message(
+        self,
+        chat_id: int,
+        role: str,
+        content: Sequence[Mapping[str, Any]],
+        tg_message_id: int | None = None,
+    ) -> int:
+        """Append one message and return its id.
+
+        Inputs: internal chat id, OpenAI role, content parts, optional Telegram message id.
+        Output: id of the inserted `messages` row.
+        Failure: raises `RepositoryError` when the role is unsupported or the write fails.
+        """
         ...

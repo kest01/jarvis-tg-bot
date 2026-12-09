@@ -24,9 +24,10 @@ router = Router(name="dialogue")
 
 @router.message(F.text, ~F.text.startswith("/"))
 async def on_text(message: Message, dialogue: DialogueService) -> None:
-    """Answer a plain text message with the default model.
+    """Answer a plain text message with the default model and record the turn.
 
     Inputs: owner's text message that is not a command; injected `DialogueService`.
+    The service persists the chat row, the user message, and the assistant reply.
     Output: none; sends the model reply converted from Markdown to Telegram HTML, or
     `LLM_ERROR_TEXT` on failure. If Telegram rejects the HTML, the reply is sent escaped as plain text.
     Failure: `DialogueError` is turned into a user message; other errors propagate to aiogram
@@ -36,7 +37,12 @@ async def on_text(message: Message, dialogue: DialogueService) -> None:
         return
     await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")  # type: ignore[union-attr]
     try:
-        reply = await dialogue.reply(message.text or "")
+        reply = await dialogue.reply(
+            user_text=message.text or "",
+            tg_chat_id=message.chat.id,
+            user_id=message.from_user.id if message.from_user is not None else 0,
+            tg_message_id=message.message_id,
+        )
     except DialogueError:
         await message.answer(LLM_ERROR_TEXT)
         return

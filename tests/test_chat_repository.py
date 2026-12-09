@@ -1,0 +1,154 @@
+"""Offline tests for `SQLiteChatRepository` against a temporary SQLite file."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sqlalchemy import text
+
+from infra.db.base import ChatRecord, RepositoryError
+from infra.db.sqlite import SQLiteChatRepository, SQLiteDatabase
+
+
+class _DatabaseTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.database = SQLiteDatabase(str(Path(self._tmp.name) / "app.db"))
+        self.repository = SQLiteChatRepository(self.database.engine)
+
+    def _run(self, coroutine_factory) -> object:
+        async def run() -> object:
+            await self.database.initialize()
+            try:
+                return await coroutine_factory()
+            finally:
+                await self.database.close()
+
+        return asyncio.run(run())
+
+    async def _rows(self, statement: str) -> list[dict[str, object]]:
+        async with self.database.engine.connect() as connection:
+            result = await connection.execute(text(statement))
+            return [dict(row._mapping) for row in result]
+
+
+class GetOrCreateChatTest(_DatabaseTestCase):
+    def test_creates_chat_once_and_returns_same_record(self) -> None:
+        async def scenario() -> tuple[ChatRecord, ChatRecord, list[dict[str, object]]]:
+            first = await self.repository.get_or_create_chat(
+                tg_chat_id=1001, user_id=42, model_code="test/model"
+            )
+            await self.repository.get_or_create_chat(
+                tg_chat_id=1001, user_id=42, model_code="other/model"
+            )
+            rows = await self._rows("SELECT * FROM chats")
+            return first, first, rows
+
+        first, _, rows = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["tg_chat_id"], 1001)
+        self.assertEqual(row["user_id"], 42)
+        self.assertEqual(row["model_code"], "test/model")
+        self.assertEqual(row["max_context_messages"], 30)
+        self.assertIsNone(row["summary"])
+        self.assertEqual(row["session_id"], first.session_id)
+        self.assertEqual(first.id, row["id"])
+        self.assertEqual(row["created_at"], row["updated_at"])
+        self.assertRegex(str(row["created_at"]), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_separate_telegram_chats_get_separate_rows(self) -> None:
+        async def scenario() -> list[dict[str, object]]:
+            await self.repository.get_or_create_chat(1, 42, "m")
+            await self.repository.get_or_create_chat(2, 42, "m")
+            return await self._rows("SELECT id, tg_chat_id FROM chats ORDER BY id")
+
+        rows = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual([row["tg_chat_id"] for row in rows], [1, 2])
+        self.assertNotEqual(rows[0]["id"], rows[1]["id"])
+
+
+class AddMessageTest(_DatabaseTestCase):
+    def test_stores_openai_content_parts_and_touches_chat(self) -> None:
+        async def scenario() -> tuple[int, list[dict[str, object]], list[dict[str, object]]]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            message_id = await self.repository.add_message(
+                chat_id=chat.id,
+                role="user",
+                content=[{"type": "text", "text": "Hello"}],
+                tg_message_id=55,
+            )
+            messages = await self._rows("SELECT * FROM messages")
+            chats = await self._rows("SELECT updated_at, created_at FROM chats")
+            return message_id, messages, chats
+
+        message_id, messages, _ = self._run(scenario)  # type: ignore[misc]
+
+        self.assertIsInstance(message_id, int)
+        self.assertEqual(len(messages), 1)
+        row = messages[0]
+        self.assertEqual(row["id"], message_id)
+        self.assertEqual(row["role"], "user")
+        self.assertEqual(json.loads(str(row["content_json"])), [{"type": "text", "text": "Hello"}])
+        self.assertEqual(row["tg_message_id"], 55)
+
+    def test_preserves_chronological_order_of_inserts(self) -> None:
+        async def scenario() -> list[dict[str, object]]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            for role, text_value in (("user", "q1"), ("assistant", "a1"), ("user", "q2")):
+                await self.repository.add_message(
+                    chat_id=chat.id,
+                    role=role,
+                    content=[{"type": "text", "text": text_value}],
+                )
+            return await self._rows("SELECT id, role FROM messages ORDER BY id")
+
+        rows = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual([row["role"] for row in rows], ["user", "assistant", "user"])
+
+    def test_rejects_empty_content_without_writing(self) -> None:
+        async def scenario() -> int:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            with self.assertRaises(RepositoryError):
+                await self.repository.add_message(chat_id=chat.id, role="user", content=[])
+            rows = await self._rows("SELECT COUNT(*) AS total FROM messages")
+            return int(rows[0]["total"])  # type: ignore[arg-type]
+
+        self.assertEqual(self._run(scenario), 0)
+
+    def test_rejects_unknown_role_without_writing(self) -> None:
+        async def scenario() -> int:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            with self.assertRaises(RepositoryError):
+                await self.repository.add_message(
+                    chat_id=chat.id,
+                    role="wizard",
+                    content=[{"type": "text", "text": "hi"}],
+                )
+            rows = await self._rows("SELECT COUNT(*) AS total FROM messages")
+            return int(rows[0]["total"])  # type: ignore[arg-type]
+
+        self.assertEqual(self._run(scenario), 0)
+
+    def test_missing_chat_is_reported_as_repository_error(self) -> None:
+        async def scenario() -> None:
+            await self.repository.add_message(
+                chat_id=999,
+                role="user",
+                content=[{"type": "text", "text": "hi"}],
+            )
+
+        with self.assertRaises(RepositoryError):
+            self._run(scenario)
+
+
+if __name__ == "__main__":
+    unittest.main()

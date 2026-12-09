@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from infra.db.base import ChatRecord, RepositoryError
 from infra.llm.base import LLMReply
 from infra.telegram.base import ChatCleanerError
 
@@ -61,6 +62,61 @@ class FakeDatabase:
 
     async def close(self) -> None:
         self.calls.append("close")
+
+
+class FakeChatRepository:
+    """`ChatRepository` fake keeping chats and messages in memory."""
+
+    def __init__(self, fail_chats: bool = False, fail_messages: bool = False) -> None:
+        self._fail_chats = fail_chats
+        self._fail_messages = fail_messages
+        self.chats: dict[int, ChatRecord] = {}
+        self.messages: list[dict[str, Any]] = []
+        self.calls: list[str] = []
+
+    def _chat(self, tg_chat_id: int, user_id: int, model_code: str) -> ChatRecord:
+        self.calls.append("get_or_create_chat")
+        if self._fail_chats:
+            raise RepositoryError("chat write failed")
+        chat = self.chats.get(tg_chat_id)
+        if chat is None:
+            chat = ChatRecord(
+                id=len(self.chats) + 1,
+                tg_chat_id=tg_chat_id,
+                session_id=f"session-{len(self.chats) + 1}",
+                model_code=model_code,
+            )
+            self.chats[tg_chat_id] = chat
+        return chat
+
+    async def get_or_create_chat(
+        self, tg_chat_id: int, user_id: int, model_code: str
+    ) -> ChatRecord:
+        """Return the in-memory chat row for `tg_chat_id`, creating it when absent."""
+        return self._chat(tg_chat_id, user_id, model_code)
+
+    async def add_message(
+        self,
+        chat_id: int,
+        role: str,
+        content: Sequence[Mapping[str, Any]],
+        tg_message_id: int | None = None,
+    ) -> int:
+        """Record one message in memory and return its sequential id."""
+        self.calls.append("add_message")
+        if self._fail_messages:
+            raise RepositoryError("message write failed")
+        message_id = len(self.messages) + 1
+        self.messages.append(
+            {
+                "id": message_id,
+                "chat_id": chat_id,
+                "role": role,
+                "content": list(content),
+                "tg_message_id": tg_message_id,
+            }
+        )
+        return message_id
 
 
 class FakeChatCleaner:
