@@ -2,7 +2,13 @@
 
 Read `SPEC.md` first. It is the source of truth for requirements, data, ports, tools, config
 and non-functional limits. This file defines only architectural constraints and implementation
-rules; it does not restate SPEC. Deviations require an ADR in `docs/adr/NNNN-*.md`.
+rules; it does not restate SPEC.
+
+A clause of this file is never deviated from silently. If a clause cannot be honoured as written,
+work stops: the agent names the clause (`§N`) and its exact wording, states the conflict and the
+smallest change that resolves it, and asks. Only after explicit user confirmation is the clause
+rewritten in place, cited in SPEC §12 as `01-arch §N`, and the implementation follows the new
+wording. There are no ADRs and no parallel decision files.
 
 ## 1. Layers and import direction
 
@@ -84,3 +90,6 @@ SPEC §10. No additional rules here.
 - Do not refactor unrelated files in the same change.
 - Do not invent requirements. If SPEC is silent, ask; do not decide.
 - Do not add config flags, columns, or dependencies "for the future".
+- When a requirement or a clause of this file must change, follow the confirm → rewrite in place
+  → log in SPEC §12 flow. Never implement against the old wording anyway, and never record the
+  decision anywhere except the requirement itself and SPEC §12.

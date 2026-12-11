@@ -1,4 +1,4 @@
-"""routerai.ru adapter over `AsyncOpenAI` (SPEC §6, §9, §10; ADR-free per 01-arch §4)."""
+"""routerai.ru adapter over `AsyncOpenAI` (SPEC §6, §9, §10; 01-arch §4)."""
 
 from __future__ import annotations
 

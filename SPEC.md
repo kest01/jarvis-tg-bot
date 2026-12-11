@@ -1,7 +1,15 @@
 # SPEC — Telegram AI Assistant (routerai.ru)
 
-Version 1.0. Source of truth for requirements. If code diverges from SPEC, the code is wrong.
-Deviations are recorded as ADRs in `docs/adr/NNNN-*.md`.
+Version 1.1. This file is the single source of truth for requirements. Code that diverges
+from it is wrong.
+
+A requirement is never deviated from silently. If a requirement cannot be met as written, or
+implementation shows it should be different, work stops and the requirement itself is *changed*:
+the agent names it (ID plus its exact wording), states the conflict, and proposes the minimal
+reword. Only after explicit user confirmation is the requirement rewritten in place, followed by
+a version bump in this header and one row in §12. Until that confirmation the current wording
+stands, and nothing is implemented that contradicts it. There is no separate decisions directory
+and no parallel decision file.
 
 ## 1. Purpose
 
@@ -128,3 +136,17 @@ Secrets only in env; `.env` is gitignored; `.env.example` has empty values.
 - **Session:** dialogue epoch identified by `chats.session_id`; a new one is created by `/reset`
   as a new `chats` row with the highest `id` for its `tg_chat_id`.
 - **History:** all `messages` rows of one chat, across sessions; kept after `/reset`.
+
+## 12. Change log
+
+Every confirmed requirement change leaves exactly one row here. The requirement text above is
+rewritten in place, so this table — not the diff history — is the record of how the SPEC evolved.
+Changes to architecture clauses in `.roo/rules/01-arch.md` are logged the same way, cited as
+`01-arch §N`.
+
+Columns: `Version` — the SPEC version containing the change; `Date` — ISO-8601 UTC date;
+`Requirements` — requirement IDs and § numbers touched; `Reason` — one line.
+
+| Version | Date | Requirements | Reason |
+|---|---|---|---|
+| 1.1 | 2026-12-11 | header, §12 (new); `01-arch` preamble and §10 | ADRs dropped: deviations are confirmed with the user and the requirements are rewritten in place, with this log as the record. |

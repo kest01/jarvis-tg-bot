@@ -11,7 +11,7 @@ stage 2 is tool calling (send to chat, scheduled messages).
 
 1. `SPEC.md` — requirements, schema, ports, config. Source of truth.
 2. `.roo/rules/01-arch.md` — binding architectural constraints.
-3. `docs/adr/` — decisions already made and their rationale.
+3. `SPEC.md` §12 — change log of confirmed requirement changes and why they happened.
 4. The file you are about to edit, and its neighbours.
 
 ## Non-negotiables
@@ -32,6 +32,8 @@ stage 2 is tool calling (send to chat, scheduled messages).
 - Edit `amvera.yml`, `Dockerfile`, `.env*`. Deploying is the human's job.
 - Refactor files outside the current task.
 - Invent requirements. If SPEC is silent, stop and ask.
+- Record decisions in ADRs, `docs/adr/`, or any other parallel decision file. The requirement
+  text and `SPEC.md` §12 are the only record.
 
 ## Task shape that works
 
@@ -51,8 +53,12 @@ Not: "implement the bot". One layer, one port, or one tool per task.
 
 ## When blocked
 
-If the task cannot be done inside these rules, do not force it. Write a short note
-describing the conflict and the smallest port or ADR that would resolve it, and ask.
+If the task cannot be done inside these requirements, do not force it and never implement
+against the old wording anyway. Name the requirement or architecture clause (ID and exact
+wording), state the conflict, and propose the smallest reword or new port that resolves it.
+Then wait. Only an explicit "yes" from the user allows rewriting the requirement in place;
+after that, bump the SPEC version and add one row to `SPEC.md` §12, and implement the new
+wording. Nothing else is written down anywhere.
 
 Agent speaks only English.
 Use `.venv\Scripts\python.exe` as Python interpreter.
