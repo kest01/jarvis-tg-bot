@@ -62,7 +62,6 @@ class Settings:
 
     telegram_bot_token: str
     routerai_api_key: str
-    default_model: str
     routerai_base_url: str = DEFAULT_ROUTERAI_BASE_URL
     db_path: str = "/data/app.db"
     max_db_size_mb: int = 4096
@@ -88,7 +87,6 @@ class Settings:
         return cls(
             telegram_bot_token=_required(env, "TELEGRAM_BOT_TOKEN"),
             routerai_api_key=_required(env, "ROUTERAI_API_KEY"),
-            default_model=_required(env, "DEFAULT_MODEL"),
             routerai_base_url=env.get("ROUTERAI_BASE_URL", "").strip() or DEFAULT_ROUTERAI_BASE_URL,
             db_path=env.get("DB_PATH", "").strip() or "/data/app.db",
             max_db_size_mb=_int(env, "MAX_DB_SIZE_MB", 4096),

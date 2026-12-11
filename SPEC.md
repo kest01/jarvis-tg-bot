@@ -25,7 +25,7 @@ voice input, and (stage 2) actions in the outside world.
 | ID | Requirement |
 |---|---|
 | FR-1.1 | Text messages in private and group chats, answered by the selected model with history. |
-| FR-1.2 | Default model from `DEFAULT_MODEL`; `/model [flash\|pro\|gpt]` starts a new session exactly like `/reset` (FR-1.6) and stores that alias's model as the chat's `chats.model_code`; it takes effect on the next reply. Aliases are constants: `flash` = `~deepseek/deepseek-v4-flash-latest`, `pro` = `~deepseek/deepseek-v4-pro-latest`, `gpt` = `~openai/gpt-latest`; no argument means `flash`. An unknown alias answers with a short Russian hint and changes nothing. |
+| FR-1.2 | `/model [flash\|pro\|gpt]` starts a new session exactly like `/reset` (FR-1.6) and stores that alias's model as the chat's `chats.model_code`; it takes effect on the next reply. Aliases are constants: `flash` = `~deepseek/deepseek-v4-flash-latest`, `pro` = `~deepseek/deepseek-v4-pro-latest`, `gpt` = `~openai/gpt-latest`; no argument means `flash`. An unknown alias answers with a short Russian hint and changes nothing. |
 | FR-1.6 | `/reset` starts a new session by inserting a new `chats` row with a new `session_id` and an empty `summary`; later messages are stored under that new row, so the previous session's messages are kept in the database but excluded from the new session's context. `model_code` and `max_context_messages` are inherited from the previous session, unless `/model` explicitly supplies the new `model_code`. |
 | FR-1.8 | Context always includes an environment block: current date/time with user's UTC offset, user name, chat id, model. |
 | FR-1.9 | Replies split at paragraph boundaries to fit the Telegram message limit; HTML formatting. |
@@ -100,7 +100,7 @@ Errors return to the model as `tool` messages.
 
 | Variable | Required | Default |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`, `DEFAULT_MODEL` | yes | — |
+| `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY` | yes | — |
 | `ROUTERAI_BASE_URL` | no | `https://routerai.ru/api/v1` |
 | `DB_PATH` / `MAX_DB_SIZE_MB` | no | `/data/app.db` / `4096` |
 | `MAX_TOKENS_DEFAULT` | no | `1500` |

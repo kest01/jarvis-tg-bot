@@ -5,7 +5,6 @@ from app.config import ConfigError, Settings
 BASE_ENV: dict[str, str] = {
     "TELEGRAM_BOT_TOKEN": "token",
     "ROUTERAI_API_KEY": "key",
-    "DEFAULT_MODEL": "some-model",
 }
 
 
@@ -21,7 +20,7 @@ def test_defaults_are_applied() -> None:
 
 
 @pytest.mark.parametrize(
-    "missing", ["TELEGRAM_BOT_TOKEN", "ROUTERAI_API_KEY", "DEFAULT_MODEL"]
+    "missing", ["TELEGRAM_BOT_TOKEN", "ROUTERAI_API_KEY"]
 )
 def test_required_variables_are_enforced(missing: str) -> None:
     env = {key: value for key, value in BASE_ENV.items() if key != missing}

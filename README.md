@@ -42,13 +42,13 @@ Full requirements: [`SPEC.md`](SPEC.md). Rules for contributors and agents:
 ## Quick start
 
 ```bash
-cp .env.example .env          # fill TELEGRAM_BOT_TOKEN, ROUTERAI_API_KEY, DEFAULT_MODEL
+cp .env.example .env          # fill TELEGRAM_BOT_TOKEN, ROUTERAI_API_KEY
 uv sync
 uv run python -m app          # requires ffmpeg in PATH
 ```
 
 `.env.example` keys: `TELEGRAM_BOT_TOKEN`, `ROUTERAI_API_KEY`,
-`ROUTERAI_BASE_URL`, `DEFAULT_MODEL`, `DB_PATH`, `STT_PROVIDER`, `TARGET_CHATS`,
+`ROUTERAI_BASE_URL`, `DB_PATH`, `STT_PROVIDER`, `TARGET_CHATS`,
 The full table lives in `SPEC.md` §9.
 
 ## Deployment (Amvera)

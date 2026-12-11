@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 
 from app.config import ConfigError, Settings
 from app.logging_setup import configure_logging
+from constants import DEFAULT_MODEL_ALIAS, MODEL_ALIASES
 from bot.handlers.access import AccessMiddleware
 from bot.handlers.root import build_router
 from constants import OWNER_USER_ID
@@ -70,18 +71,18 @@ async def run(settings: Settings) -> None:
         dispatcher.workflow_data["dialogue"] = DialogueService(
             llm=llm,
             repository=repository,
-            model=settings.default_model,
+            model=MODEL_ALIASES[DEFAULT_MODEL_ALIAS],
             max_tokens=settings.max_tokens_default,
         )
         dispatcher.workflow_data["reset"] = ResetService(
             repository=repository,
             user_id=OWNER_USER_ID,
-            default_model_code=settings.default_model,
+            default_model_code=MODEL_ALIASES[DEFAULT_MODEL_ALIAS],
         )
         dispatcher.workflow_data["model"] = ModelService(
             repository=repository,
             user_id=OWNER_USER_ID,
-            default_model_code=settings.default_model,
+            default_model_code=MODEL_ALIASES[DEFAULT_MODEL_ALIAS],
         )
         dispatcher.include_router(build_router())
 
@@ -125,5 +126,5 @@ def main() -> None:
         sys.exit(f"configuration error: {exc}")
 
     configure_logging(settings.log_level)
-    log.info("starting", default_model=settings.default_model)
+    log.info("starting", default_model=MODEL_ALIASES[DEFAULT_MODEL_ALIAS])
     asyncio.run(run(settings))
