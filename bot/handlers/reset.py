@@ -15,7 +15,7 @@ from services.reset_service import ResetError, ResetService
 router = Router(name="reset")
 
 
-@router.message(Command("reset"))
+@router.message(Command("reset", "r"))
 async def on_reset(message: Message, reset: ResetService) -> None:
     """Start a new dialogue session for the owner.
 

@@ -15,7 +15,7 @@ from services.model_service import ModelService, ModelSwitchError, UnknownModelE
 router = Router(name="model")
 
 
-@router.message(Command("model"))
+@router.message(Command("model", "m"))
 async def on_model(message: Message, model: ModelService) -> None:
     """Switch the chat's model and start a new dialogue session.
 
