@@ -125,21 +125,24 @@ class SQLiteChatRepository:
         tg_chat_id: int,
         user_id: int,
         default_model_code: str,
+        model_code: str | None = None,
     ) -> ChatRecord:
         """Insert a new session row for `tg_chat_id` and return it (FR-1.6).
 
-        Inputs: Telegram chat id, owner user id, model code used only when the chat is unknown.
-        Output: `ChatRecord` of the new row: fresh `session_id`, empty `summary`, `model_code`
-        and `max_context_messages` copied from the previous session when there is one.
+        Inputs: Telegram chat id, owner user id, model code used only when the chat is unknown,
+        and an optional explicit model code overriding the inherited one (`/model`, FR-1.2).
+        Output: `ChatRecord` of the new row: fresh `session_id`, empty `summary`, the explicit
+        or inherited `model_code`, and the inherited `max_context_messages`.
         Failure: raises `RepositoryError` when the row cannot be read or written.
         """
         try:
             previous = await self._select_chat(tg_chat_id)
             now = utc_now_iso()
+            inherited_model = previous.model_code if previous is not None else default_model_code
             values: dict[str, Any] = {
                 "tg_chat_id": tg_chat_id,
                 "user_id": user_id,
-                "model_code": previous.model_code if previous is not None else default_model_code,
+                "model_code": model_code if model_code is not None else inherited_model,
                 "summary": None,
                 "summary_upto_message_id": None,
                 "session_id": new_session_id(),

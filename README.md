@@ -10,7 +10,8 @@ Python 3.12 · aiogram 3 · OpenAI SDK · SQLite · Docker on [Amvera](https://a
 ## Stage 1 — dialogue
 
 - Multi-turn conversation with history kept per chat.
-- `/model` — inline keyboard to switch models; choice stored per chat.
+- `/model [flash|pro|gpt]` — switch models and start a fresh session; choice stored per chat
+  (`flash` when no argument is given).
 - Text, images (vision-capable models), voice (ffmpeg → STT → text).
 - Configurable system prompt, editable with `/prompt`.
 - `/reset`, allowlist of users.

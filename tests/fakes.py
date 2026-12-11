@@ -116,16 +116,25 @@ class FakeChatRepository:
         return self._chat(tg_chat_id, user_id, model_code)
 
     async def start_new_session(
-        self, tg_chat_id: int, user_id: int, default_model_code: str
+        self,
+        tg_chat_id: int,
+        user_id: int,
+        default_model_code: str,
+        model_code: str | None = None,
     ) -> ChatRecord:
-        """Append a new session row, inheriting model and context size when one exists."""
+        """Append a new session row, honoring an explicit model code when one is given."""
         self.calls.append("start_new_session")
         if self._fail_sessions:
             raise RepositoryError("session write failed")
         previous = self.chats.get(tg_chat_id)
-        model_code = previous.model_code if previous is not None else default_model_code
+        inherited_model = previous.model_code if previous is not None else default_model_code
         max_context = previous.max_context_messages if previous is not None else 30
-        return self._insert_session(tg_chat_id, user_id, model_code, max_context)
+        return self._insert_session(
+            tg_chat_id,
+            user_id,
+            model_code if model_code is not None else inherited_model,
+            max_context,
+        )
 
     async def add_message(
         self,

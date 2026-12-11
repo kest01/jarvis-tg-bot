@@ -204,6 +204,38 @@ class DialogueServiceTest(unittest.TestCase):
         self.assertEqual(len(llm.calls), 1)
 
 
+class DialogueModelSwitchTest(unittest.TestCase):
+    def test_reply_uses_the_model_stored_in_the_current_session(self) -> None:
+        repository = FakeChatRepository()
+        llm = FakeLLMClient(replies=[_reply("Old answer"), _reply("New answer")])
+        service = DialogueService(
+            llm=llm, repository=repository, model="start/model", max_tokens=10
+        )
+
+        _answer(service, "Old question")
+        asyncio.run(repository.start_new_session(555, 234436619, "start/model", "switched/model"))
+        _answer(service, "New question")
+
+        self.assertEqual([call["model"] for call in llm.calls], ["start/model", "switched/model"])
+        self.assertEqual(
+            llm.calls[1]["messages"],
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": "New question"},
+            ],
+        )
+
+    def test_first_message_of_a_new_chat_uses_the_default_model_of_the_service(self) -> None:
+        llm = FakeLLMClient(replies=[_reply("Hello")])
+        service = DialogueService(
+            llm=llm, repository=FakeChatRepository(), model="default/model", max_tokens=10
+        )
+
+        _answer(service)
+
+        self.assertEqual(llm.calls[0]["model"], "default/model")
+
+
 class DialogueAfterResetTest(unittest.TestCase):
     def test_reply_after_reset_does_not_include_previous_session_messages(self) -> None:
         repository = FakeChatRepository()

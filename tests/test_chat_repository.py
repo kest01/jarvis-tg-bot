@@ -223,6 +223,30 @@ class ListMessagesTest(_DatabaseTestCase):
 
 
 class StartNewSessionTest(_DatabaseTestCase):
+    def test_explicit_model_code_overrides_the_inherited_one(self) -> None:
+        async def scenario() -> tuple[ChatRecord, ChatRecord]:
+            await self.repository.get_or_create_chat(1001, 42, "first/model")
+            explicit = await self.repository.start_new_session(
+                1001, 42, "first/model", model_code="~openai/gpt-latest"
+            )
+            return explicit, await self.repository.get_or_create_chat(1001, 42, "first/model")
+
+        explicit, current = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(explicit.model_code, "~openai/gpt-latest")
+        self.assertEqual(current.id, explicit.id)
+        self.assertEqual(current.model_code, "~openai/gpt-latest")
+
+    def test_explicit_model_code_applies_without_a_previous_session(self) -> None:
+        async def scenario() -> ChatRecord:
+            return await self.repository.start_new_session(
+                1001, 42, "fallback/model", model_code="~openai/gpt-latest"
+            )
+
+        created = self._run(scenario)
+
+        self.assertEqual(created.model_code, "~openai/gpt-latest")
+
     def test_inserts_a_second_row_for_the_same_telegram_chat(self) -> None:
         async def scenario() -> tuple[ChatRecord, ChatRecord, ChatRecord, int]:
             first = await self.repository.get_or_create_chat(1001, 42, "m")

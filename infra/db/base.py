@@ -74,13 +74,15 @@ class ChatRepository(Protocol):
         tg_chat_id: int,
         user_id: int,
         default_model_code: str,
+        model_code: str | None = None,
     ) -> ChatRecord:
         """Start a new dialogue session for `tg_chat_id` by inserting a new chat row (FR-1.6).
 
-        Inputs: Telegram chat id, owner user id, model code used only when no session exists.
+        Inputs: Telegram chat id, owner user id, model code used only when no session exists,
+        and an optional explicit `model_code` that overrides the inherited one (`/model`, FR-1.2).
         Output: `ChatRecord` of the inserted session: a fresh `session_id`, an empty `summary`
-        and no messages of its own. `model_code` and `max_context_messages` are inherited from
-        the previous session when one exists.
+        and no messages of its own. `model_code` is the explicit override when given, otherwise
+        it is inherited from the previous session; `max_context_messages` is always inherited.
         Failure: raises `RepositoryError` when the new session cannot be written.
         """
         ...

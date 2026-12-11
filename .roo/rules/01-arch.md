@@ -76,6 +76,9 @@ SPEC §10. No additional rules here.
 - `ruff` + `black`, line length 100.
 - Public functions in `services` have docstrings stating inputs, outputs, and failure modes.
 - No dead code, no commented-out blocks, no `TODO` without a SPEC reference.
+- Comments only when they say what the code does not: a non-obvious *why*, a hidden constraint,
+  a side effect. A comment that restates the code, a docstring, or a SPEC requirement is deleted,
+  not kept, and the number of comments is kept to the minimum needed.
 
 ## 9. Tests
 

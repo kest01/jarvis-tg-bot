@@ -25,8 +25,8 @@ class DialogueError(Exception):
 class DialogueService:
     """Produces a model reply for a single user message and stores both turns.
 
-    Inputs at construction: LLM port, chat repository port, model id, and `max_tokens`
-    per reply (SPEC §6).
+    Inputs at construction: LLM port, chat repository port, the model id used for a chat with
+    no session yet (`DEFAULT_MODEL`), and `max_tokens` per reply (SPEC §6, FR-1.2).
     """
 
     def __init__(
@@ -56,9 +56,13 @@ class DialogueService:
         Failure: raises `DialogueError` when the provider call fails or returns no text.
         History read/write failures are logged and do not block the reply; if the incoming
         message cannot be read back, it is still sent to the model once.
+
+        The reply uses the model stored in the chat's current session (`chats.model_code`), so a
+        `/model` switch takes effect on the next reply without a restart (FR-1.2).
         """
         log.info("User request", tg_chat_id=tg_chat_id, user_text=user_text)
         chat = await self._ensure_chat(tg_chat_id, user_id)
+        model = chat.model_code
         await self._store(chat_id=chat.id, role="user", text=user_text, tg_message_id=tg_message_id)
 
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -69,23 +73,23 @@ class DialogueService:
 
         try:
             result = await self._llm.complete(
-                model=self._model,
+                model=model,
                 messages=messages,
                 tools=None,
                 max_tokens=self._max_tokens,
                 temperature=DIALOGUE_TEMPERATURE,
             )
         except LLMError as exc:
-            log.error("dialogue_llm_failed", model=self._model, error=str(exc))
+            log.error("dialogue_llm_failed", model=model, error=str(exc))
             raise DialogueError(str(exc)) from exc
 
         content = (result.content or "").strip()
         if not content:
-            log.error("dialogue_empty_reply", model=self._model)
+            log.error("dialogue_empty_reply", model=model)
             raise DialogueError("model returned an empty reply")
 
         await self._store(chat_id=chat.id, role="assistant", text=content)
-        log.info("Model answer: ", model=self._model, content=content)
+        log.info("Model answer: ", model=model, content=content)
 
         return content
 

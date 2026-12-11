@@ -1,6 +1,6 @@
 # SPEC — Telegram AI Assistant (routerai.ru)
 
-Version 1.1. This file is the single source of truth for requirements. Code that diverges
+Version 1.2. This file is the single source of truth for requirements. Code that diverges
 from it is wrong.
 
 A requirement is never deviated from silently. If a requirement cannot be met as written, or
@@ -25,8 +25,8 @@ voice input, and (stage 2) actions in the outside world.
 | ID | Requirement |
 |---|---|
 | FR-1.1 | Text messages in private and group chats, answered by the selected model with history. |
-| FR-1.2 | Default model from `DEFAULT_MODEL`; `/model` switches via inline keyboard, stored per chat (`chats.model_code`). |
-| FR-1.6 | `/reset` starts a new session by inserting a new `chats` row with a new `session_id` and an empty `summary`; later messages are stored under that new row, so the previous session's messages are kept in the database but excluded from the new session's context. `model_code` and `max_context_messages` are inherited from the previous session. |
+| FR-1.2 | Default model from `DEFAULT_MODEL`; `/model [flash\|pro\|gpt]` starts a new session exactly like `/reset` (FR-1.6) and stores that alias's model as the chat's `chats.model_code`; it takes effect on the next reply. Aliases are constants: `flash` = `~deepseek/deepseek-v4-flash-latest`, `pro` = `~deepseek/deepseek-v4-pro-latest`, `gpt` = `~openai/gpt-latest`; no argument means `flash`. An unknown alias answers with a short Russian hint and changes nothing. |
+| FR-1.6 | `/reset` starts a new session by inserting a new `chats` row with a new `session_id` and an empty `summary`; later messages are stored under that new row, so the previous session's messages are kept in the database but excluded from the new session's context. `model_code` and `max_context_messages` are inherited from the previous session, unless `/model` explicitly supplies the new `model_code`. |
 | FR-1.8 | Context always includes an environment block: current date/time with user's UTC offset, user name, chat id, model. |
 | FR-1.9 | Replies split at paragraph boundaries to fit the Telegram message limit; HTML formatting. |
 
@@ -51,7 +51,7 @@ non-allowlisted users receive exactly one refusal on `/start` and nothing afterw
 | Command | Stage | Behavior |
 |---|---|---|
 | `/start`, `/help` | 1 | Owner (`OWNER_USER_ID = 234436619`): greeting «Добрый день. Меня зовут Джарвис. Чем могу вам помочь?». Any other user: refusal «Этот бот служит только одному человеку, и это не вы», then service denied. Only `/start` gets an answer; all other updates from non-owners are dropped silently. Owner `/help`: greeting, help, current model. |
-| `/model` | 1 | Model keyboard, current marked. |
+| `/model [flash\|pro\|gpt]` | 1 | Starts a new session exactly like `/reset` and stores the alias's model as the chat's `model_code`; no argument means `flash`; an unknown alias gets a short Russian hint and changes nothing. Confirms with one short Russian line. |
 | `/reset` | 1 | Starts a new logical dialogue session: a new `chats` row with a new `session_id`; context is cleared but DB history is kept. Telegram messages are never deleted — the Bot API cannot delete messages older than 48 hours, so chat cleaning is out of scope. If the new session cannot be written, the user gets a short Russian error message and the old session stays current. |
 
 Unknown commands: one short hint, no spam.
@@ -150,3 +150,4 @@ Columns: `Version` — the SPEC version containing the change; `Date` — ISO-86
 | Version | Date | Requirements | Reason |
 |---|---|---|---|
 | 1.1 | 2026-12-11 | header, §12 (new); `01-arch` preamble and §10 | ADRs dropped: deviations are confirmed with the user and the requirements are rewritten in place, with this log as the record. |
+| 1.2 | 2026-12-11 | FR-1.2, FR-1.6, §4 `/model` | `/model` is a text command with alias arguments that also resets the session, replacing the inline keyboard. |

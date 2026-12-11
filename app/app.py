@@ -26,6 +26,7 @@ from infra.db.base import Database
 from infra.db.sqlite import SQLiteChatRepository, SQLiteDatabase
 from infra.llm.routerai import RouterAILLMClient, create_openai_client
 from services.dialog_service import DialogueService
+from services.model_service import ModelService
 from services.reset_service import ResetService
 
 log = structlog.get_logger(__name__)
@@ -73,6 +74,11 @@ async def run(settings: Settings) -> None:
             max_tokens=settings.max_tokens_default,
         )
         dispatcher.workflow_data["reset"] = ResetService(
+            repository=repository,
+            user_id=OWNER_USER_ID,
+            default_model_code=settings.default_model,
+        )
+        dispatcher.workflow_data["model"] = ModelService(
             repository=repository,
             user_id=OWNER_USER_ID,
             default_model_code=settings.default_model,
