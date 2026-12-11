@@ -9,7 +9,7 @@ build:
   useCache: true
 run:
   scriptName: null
-  command: python.exe -m app
+  command: python -m app
   persistenceMount: /data
   containerPort: 80
   russianTrustedCa: false
