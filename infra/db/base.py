@@ -48,9 +48,11 @@ class Database(Protocol):
 
 
 class ChatRepository(Protocol):
-    """Port for persisting chats and their OpenAI-format messages (SPEC §5).
+    """Port for persisting dialogues and their OpenAI-format messages (SPEC §5).
 
-    Messages carry content parts, never binary data; timestamps are ISO-8601 UTC strings.
+    One `ChatRecord` is one dialogue session; a Telegram chat has a current session whose row
+    has the highest id, and `/reset` starts another one. Messages carry content parts, never
+    binary data; timestamps are ISO-8601 UTC strings.
     """
 
     async def get_or_create_chat(
@@ -59,11 +61,27 @@ class ChatRepository(Protocol):
         user_id: int,
         model_code: str,
     ) -> ChatRecord:
-        """Return the chat row for `tg_chat_id`, creating it on first sight.
+        """Return the current session row for `tg_chat_id`, creating one on first sight.
 
-        Inputs: Telegram chat id, owner user id, default model code for a new chat.
-        Output: `ChatRecord` with the internal id and the initial `session_id`.
+        Inputs: Telegram chat id, owner user id, default model code for a new session.
+        Output: `ChatRecord` of the newest session for the chat, or of the row just created.
         Failure: raises `RepositoryError` when the row cannot be read or written.
+        """
+        ...
+
+    async def start_new_session(
+        self,
+        tg_chat_id: int,
+        user_id: int,
+        default_model_code: str,
+    ) -> ChatRecord:
+        """Start a new dialogue session for `tg_chat_id` by inserting a new chat row (FR-1.6).
+
+        Inputs: Telegram chat id, owner user id, model code used only when no session exists.
+        Output: `ChatRecord` of the inserted session: a fresh `session_id`, an empty `summary`
+        and no messages of its own. `model_code` and `max_context_messages` are inherited from
+        the previous session when one exists.
+        Failure: raises `RepositoryError` when the new session cannot be written.
         """
         ...
 

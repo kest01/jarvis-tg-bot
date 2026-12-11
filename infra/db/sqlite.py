@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import event, insert, select, update
 from sqlalchemy.engine import URL
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from infra.db.base import ChatRecord, MessageRecord, RepositoryError
@@ -87,10 +87,10 @@ class SQLiteChatRepository:
         user_id: int,
         model_code: str,
     ) -> ChatRecord:
-        """Return the chat row for `tg_chat_id`, inserting it when absent.
+        """Return the current session row for `tg_chat_id`, inserting it when absent.
 
-        Inputs: Telegram chat id, owner user id, model code for a new chat.
-        Output: `ChatRecord` with the internal id, `session_id` and `model_code`.
+        Inputs: Telegram chat id, owner user id, model code for the first session.
+        Output: `ChatRecord` of the newest session row for the chat.
         Failure: raises `RepositoryError` when the row cannot be read or written.
         """
         try:
@@ -99,7 +99,6 @@ class SQLiteChatRepository:
                 return existing
 
             now = utc_now_iso()
-            session_id = new_session_id()
             async with self._engine.begin() as connection:
                 await connection.execute(
                     insert(Chat).values(
@@ -108,26 +107,55 @@ class SQLiteChatRepository:
                         model_code=model_code,
                         summary=None,
                         summary_upto_message_id=None,
-                        session_id=session_id,
+                        session_id=new_session_id(),
                         created_at=now,
                         updated_at=now,
                     )
                 )
             created = await self._select_chat(tg_chat_id)
-        except IntegrityError:
-            # A concurrent writer created the row first; use the stored one.
-            try:
-                concurrent = await self._select_chat(tg_chat_id)
-            except SQLAlchemyError as exc:
-                raise RepositoryError(str(exc)) from exc
-            if concurrent is None:
-                raise RepositoryError("chat row disappeared after a write conflict") from None
-            return concurrent
         except SQLAlchemyError as exc:
             raise RepositoryError(str(exc)) from exc
 
         if created is None:
             raise RepositoryError("chat row could not be read after creation")
+        return created
+
+    async def start_new_session(
+        self,
+        tg_chat_id: int,
+        user_id: int,
+        default_model_code: str,
+    ) -> ChatRecord:
+        """Insert a new session row for `tg_chat_id` and return it (FR-1.6).
+
+        Inputs: Telegram chat id, owner user id, model code used only when the chat is unknown.
+        Output: `ChatRecord` of the new row: fresh `session_id`, empty `summary`, `model_code`
+        and `max_context_messages` copied from the previous session when there is one.
+        Failure: raises `RepositoryError` when the row cannot be read or written.
+        """
+        try:
+            previous = await self._select_chat(tg_chat_id)
+            now = utc_now_iso()
+            values: dict[str, Any] = {
+                "tg_chat_id": tg_chat_id,
+                "user_id": user_id,
+                "model_code": previous.model_code if previous is not None else default_model_code,
+                "summary": None,
+                "summary_upto_message_id": None,
+                "session_id": new_session_id(),
+                "created_at": now,
+                "updated_at": now,
+            }
+            if previous is not None:
+                values["max_context_messages"] = previous.max_context_messages
+            async with self._engine.begin() as connection:
+                await connection.execute(insert(Chat).values(**values))
+            created = await self._select_chat(tg_chat_id)
+        except SQLAlchemyError as exc:
+            raise RepositoryError(str(exc)) from exc
+
+        if created is None:
+            raise RepositoryError("new session row could not be read after creation")
         return created
 
     async def add_message(
@@ -203,7 +231,7 @@ class SQLiteChatRepository:
         return messages
 
     async def _select_chat(self, tg_chat_id: int) -> ChatRecord | None:
-        """Read one chat row by Telegram chat id; `None` when it does not exist yet."""
+        """Read the newest session row for a Telegram chat; `None` when it does not exist."""
         async with self._engine.connect() as connection:
             row = (
                 await connection.execute(
@@ -213,7 +241,10 @@ class SQLiteChatRepository:
                         Chat.session_id,
                         Chat.model_code,
                         Chat.max_context_messages,
-                    ).where(Chat.tg_chat_id == tg_chat_id)
+                    )
+                    .where(Chat.tg_chat_id == tg_chat_id)
+                    .order_by(Chat.id.desc())
+                    .limit(1)
                 )
             ).first()
         if row is None:

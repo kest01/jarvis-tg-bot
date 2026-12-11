@@ -10,7 +10,6 @@ from typing import Any
 
 from infra.db.base import ChatRecord, MessageRecord, RepositoryError
 from infra.llm.base import LLMReply
-from infra.telegram.base import ChatCleanerError
 
 
 class FakeLLMClient:
@@ -65,14 +64,41 @@ class FakeDatabase:
 
 
 class FakeChatRepository:
-    """`ChatRepository` fake keeping chats and messages in memory."""
+    """`ChatRepository` fake keeping session rows and messages in memory.
 
-    def __init__(self, fail_chats: bool = False, fail_messages: bool = False) -> None:
+    `chats` maps a Telegram chat id to its current session, `sessions` holds every row in
+    insertion order, and messages are kept flat with their owning `chat_id`.
+    """
+
+    def __init__(
+        self,
+        fail_chats: bool = False,
+        fail_messages: bool = False,
+        fail_sessions: bool = False,
+    ) -> None:
         self._fail_chats = fail_chats
         self._fail_messages = fail_messages
+        self._fail_sessions = fail_sessions
         self.chats: dict[int, ChatRecord] = {}
+        self.sessions: list[ChatRecord] = []
         self.messages: list[dict[str, Any]] = []
         self.calls: list[str] = []
+
+    def _insert_session(
+        self, tg_chat_id: int, user_id: int, model_code: str, max_context_messages: int
+    ) -> ChatRecord:
+        """Append a new session row and make it current for its Telegram chat."""
+        row_id = len(self.sessions) + 1
+        session = ChatRecord(
+            id=row_id,
+            tg_chat_id=tg_chat_id,
+            session_id=f"session-{row_id}",
+            model_code=model_code,
+            max_context_messages=max_context_messages,
+        )
+        self.sessions.append(session)
+        self.chats[tg_chat_id] = session
+        return session
 
     def _chat(self, tg_chat_id: int, user_id: int, model_code: str) -> ChatRecord:
         self.calls.append("get_or_create_chat")
@@ -80,21 +106,26 @@ class FakeChatRepository:
             raise RepositoryError("chat write failed")
         chat = self.chats.get(tg_chat_id)
         if chat is None:
-            chat = ChatRecord(
-                id=len(self.chats) + 1,
-                tg_chat_id=tg_chat_id,
-                session_id=f"session-{len(self.chats) + 1}",
-                model_code=model_code,
-                max_context_messages=30,
-            )
-            self.chats[tg_chat_id] = chat
+            chat = self._insert_session(tg_chat_id, user_id, model_code, 30)
         return chat
 
     async def get_or_create_chat(
         self, tg_chat_id: int, user_id: int, model_code: str
     ) -> ChatRecord:
-        """Return the in-memory chat row for `tg_chat_id`, creating it when absent."""
+        """Return the current in-memory session for `tg_chat_id`, creating one when absent."""
         return self._chat(tg_chat_id, user_id, model_code)
+
+    async def start_new_session(
+        self, tg_chat_id: int, user_id: int, default_model_code: str
+    ) -> ChatRecord:
+        """Append a new session row, inheriting model and context size when one exists."""
+        self.calls.append("start_new_session")
+        if self._fail_sessions:
+            raise RepositoryError("session write failed")
+        previous = self.chats.get(tg_chat_id)
+        model_code = previous.model_code if previous is not None else default_model_code
+        max_context = previous.max_context_messages if previous is not None else 30
+        return self._insert_session(tg_chat_id, user_id, model_code, max_context)
 
     async def add_message(
         self,
@@ -137,18 +168,3 @@ class FakeChatRepository:
             )
             for message in eligible[-limit:]
         ]
-
-
-class FakeChatCleaner:
-    """`ChatCleaner` fake recording every batch. A batch containing any id from `fail_ids`
-    raises `ChatCleanerError`, mimicking Telegram rejecting unknown message ids."""
-
-    def __init__(self, fail_ids: Sequence[int] = ()) -> None:
-        self._fail_ids = set(fail_ids)
-        self.calls: list[dict[str, Any]] = []
-
-    async def delete_messages(self, chat_id: int, message_ids: Sequence[int]) -> None:
-        """Record the batch; raise `ChatCleanerError` if it contains a failing id."""
-        self.calls.append({"chat_id": chat_id, "message_ids": list(message_ids)})
-        if self._fail_ids.intersection(message_ids):
-            raise ChatCleanerError("message to delete not found")

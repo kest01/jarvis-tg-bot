@@ -18,13 +18,14 @@ voice input, and (stage 2) actions in the outside world.
 |---|---|
 | FR-1.1 | Text messages in private and group chats, answered by the selected model with history. |
 | FR-1.2 | Default model from `DEFAULT_MODEL`; `/model` switches via inline keyboard, stored per chat (`chats.model_code`). |
-| FR-1.6 | `/reset` starts a new `session_id` and clears `summary`; old messages are kept in the database but excluded from the new session's context. |
+| FR-1.6 | `/reset` starts a new session by inserting a new `chats` row with a new `session_id` and an empty `summary`; later messages are stored under that new row, so the previous session's messages are kept in the database but excluded from the new session's context. `model_code` and `max_context_messages` are inherited from the previous session. |
 | FR-1.8 | Context always includes an environment block: current date/time with user's UTC offset, user name, chat id, model. |
 | FR-1.9 | Replies split at paragraph boundaries to fit the Telegram message limit; HTML formatting. |
 
 **Acceptance:** context holds ≥ 20 turns and survives restart; `/model` takes effect on the next reply;
 30 s voice message is transcribed, and STT failure yields a clear error without crashing;
-photo to non-vision model is refused without an API call; `/reset` clears context but keeps DB history;
+photo to non-vision model is refused without an API call; `/reset` starts a new session, clears context,
+keeps DB history and deletes no Telegram messages;
 non-allowlisted users receive exactly one refusal on `/start` and nothing afterwards;
 `SIGTERM` exits cleanly with `wal_checkpoint(TRUNCATE)`.
 
@@ -43,7 +44,7 @@ non-allowlisted users receive exactly one refusal on `/start` and nothing afterw
 |---|---|---|
 | `/start`, `/help` | 1 | Owner (`OWNER_USER_ID = 234436619`): greeting «Добрый день. Меня зовут Джарвис. Чем могу вам помочь?». Any other user: refusal «Этот бот служит только одному человеку, и это не вы», then service denied. Only `/start` gets an answer; all other updates from non-owners are dropped silently. Owner `/help`: greeting, help, current model. |
 | `/model` | 1 | Model keyboard, current marked. |
-| `/reset` | 1 | New session; context is cleared but DB history is kept. |
+| `/reset` | 1 | Starts a new logical dialogue session: a new `chats` row with a new `session_id`; context is cleared but DB history is kept. Telegram messages are never deleted — the Bot API cannot delete messages older than 48 hours, so chat cleaning is out of scope. If the new session cannot be written, the user gets a short Russian error message and the old session stays current. |
 
 Unknown commands: one short hint, no spam.
 
@@ -52,10 +53,12 @@ Unknown commands: one short hint, no spam.
 Single SQLite DB at `DB_PATH` (default `/data/app.db`); WAL, `busy_timeout`, `foreign_keys=ON`.
 Tables: `chats`, `messages`, `tool_audit`.
 
+- A `chats` row is one dialogue session; `tg_chat_id` is not unique. The current session of a
+  chat is the row with the highest `id`, and `/reset` adds a row (FR-1.6).
 - No binary data in the DB: only text and Telegram `file_id`. `messages.content_json` holds OpenAI-format content parts.
 - Timestamps: ISO-8601 UTC strings; TZ conversion only at the edges.
 - Portable SQLAlchemy only: no `rowid`, `json_extract`, `strftime`.
-- Index `messages(chat_id, id DESC)`.
+- Indexes `messages(chat_id, id DESC)` and `chats(tg_chat_id, id)`.
 
 ## 6. Ports (`Protocol` in `infra/*/base.py`)
 
@@ -81,8 +84,9 @@ Errors return to the model as `tool` messages.
 3. Restore chronological order; `tool` role messages are excluded from later requests.
 4. If the session exceeds `SUMMARY_TRIGGER_MESSAGES` (40), fold out-of-window messages into
    `chats.summary` (overwrite), best-effort; failures are logged, never block the reply.
-5. After `/reset`, the session has no messages and no `## Summary`; the first request of the
-   new session is the system part plus the new user message only.
+5. After `/reset`, the current session row has no messages and no `## Summary`; the first
+   request of the new session is the system part plus the new user message only. Earlier
+   sessions of the same chat are never read into the new context.
 
 ## 9. Configuration (env)
 
@@ -121,5 +125,6 @@ Secrets only in env; `.env` is gitignored; `.env.example` has empty values.
 - **Adapter:** implementation of a port.
 - **Service:** orchestration code in `services/`.
 - **Capability:** model flag (`vision`, `tools`, `audio_in`) in `models.capabilities`.
-- **Session:** dialogue epoch identified by `chats.session_id`; a new one is created by `/reset`.
+- **Session:** dialogue epoch identified by `chats.session_id`; a new one is created by `/reset`
+  as a new `chats` row with the highest `id` for its `tg_chat_id`.
 - **History:** all `messages` rows of one chat, across sessions; kept after `/reset`.

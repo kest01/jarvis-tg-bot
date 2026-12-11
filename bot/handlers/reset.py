@@ -1,4 +1,4 @@
-"""`/reset` handler: clears the chat through `ResetService`. Non-owners never reach it.
+"""`/reset` handler: starts a new logical dialogue session. Non-owners never reach it.
 
 Only aiogram and the `services` layer are used here (01-arch §1).
 """
@@ -9,20 +9,25 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from services.reset_service import ResetService
+from constants import RESET_ERROR_TEXT
+from services.reset_service import ResetError, ResetService
 
 router = Router(name="reset")
 
 
 @router.message(Command("reset"))
 async def on_reset(message: Message, reset: ResetService) -> None:
-    """Clear the chat for the owner.
+    """Start a new dialogue session for the owner.
 
     Inputs: owner's `/reset` message; injected `ResetService`.
-    Output: none; the chat is cleared, the `/reset` message itself is deleted as well.
-    Failure: per-batch Telegram errors are handled inside the service; other errors propagate
-    to aiogram and do not stop polling.
+    Output: none; all later messages are stored under the new session and no earlier context
+    is sent to the model. Telegram messages are left untouched (SPEC §4).
+    Failure: `ResetError` is turned into `RESET_ERROR_TEXT`; other errors propagate to aiogram
+    and do not stop polling.
     """
     if message.chat is None:
         return
-    await reset.reset(chat_id=message.chat.id, command_message_id=message.message_id)
+    try:
+        await reset.reset(chat_id=message.chat.id)
+    except ResetError:
+        await message.answer(RESET_ERROR_TEXT)

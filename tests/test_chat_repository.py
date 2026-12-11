@@ -222,5 +222,91 @@ class ListMessagesTest(_DatabaseTestCase):
             self._run(scenario)
 
 
+class StartNewSessionTest(_DatabaseTestCase):
+    def test_inserts_a_second_row_for_the_same_telegram_chat(self) -> None:
+        async def scenario() -> tuple[ChatRecord, ChatRecord, ChatRecord, int]:
+            first = await self.repository.get_or_create_chat(1001, 42, "m")
+            second = await self.repository.start_new_session(1001, 42, "unused/model")
+            current = await self.repository.get_or_create_chat(1001, 42, "unused/model")
+            rows = await self._rows("SELECT id FROM chats")
+            return first, second, current, len(rows)
+
+        first, second, current, row_count = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(row_count, 2)
+        self.assertNotEqual(second.id, first.id)
+        self.assertNotEqual(second.session_id, first.session_id)
+        self.assertEqual(current.id, second.id)
+        self.assertEqual(current.session_id, second.session_id)
+
+    def test_inherits_model_code_and_context_size_from_previous_session(self) -> None:
+        async def scenario() -> tuple[ChatRecord, ChatRecord]:
+            first = await self.repository.get_or_create_chat(1001, 42, "first/model")
+            second = await self.repository.start_new_session(1001, 42, "other/model")
+            return first, second
+
+        first, second = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(second.model_code, first.model_code)
+        self.assertEqual(second.max_context_messages, first.max_context_messages)
+
+    def test_new_row_has_empty_summary_and_no_messages(self) -> None:
+        async def scenario() -> tuple[int, list[dict[str, object]], list[object]]:
+            chat = await self.repository.get_or_create_chat(1001, 42, "m")
+            await self.repository.add_message(
+                chat_id=chat.id,
+                role="user",
+                content=[{"type": "text", "text": "old turn"}],
+            )
+            second = await self.repository.start_new_session(1001, 42, "m")
+            rows = await self._rows(f"SELECT summary FROM chats WHERE id = {second.id}")
+            return second.id, rows, await self.repository.list_messages(second.id, limit=30)
+
+        _, rows, messages = self._run(scenario)  # type: ignore[misc]
+
+        self.assertIsNone(rows[0]["summary"])
+        self.assertEqual(messages, [])
+
+    def test_messages_keep_pointing_at_the_session_they_were_written_in(self) -> None:
+        async def scenario() -> tuple[list[object], list[object]]:
+            first = await self.repository.get_or_create_chat(1001, 42, "m")
+            await self.repository.add_message(
+                chat_id=first.id,
+                role="user",
+                content=[{"type": "text", "text": "before reset"}],
+            )
+            second = await self.repository.start_new_session(1001, 42, "m")
+            await self.repository.add_message(
+                chat_id=second.id,
+                role="user",
+                content=[{"type": "text", "text": "after reset"}],
+            )
+            return (
+                await self.repository.list_messages(first.id, limit=30),
+                await self.repository.list_messages(second.id, limit=30),
+            )
+
+        first_messages, second_messages = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(
+            [m.content for m in first_messages], [[{"type": "text", "text": "before reset"}]]
+        )
+        self.assertEqual(
+            [m.content for m in second_messages], [[{"type": "text", "text": "after reset"}]]
+        )
+
+    def test_chat_creation_is_unaffected_by_other_telegram_chats_sessions(self) -> None:
+        async def scenario() -> tuple[ChatRecord, ChatRecord]:
+            other = await self.repository.get_or_create_chat(1002, 42, "other/model")
+            await self.repository.start_new_session(1002, 42, "other/model")
+            created = await self.repository.get_or_create_chat(1001, 42, "new/model")
+            return other, created
+
+        other, created = self._run(scenario)  # type: ignore[misc]
+
+        self.assertEqual(created.model_code, "new/model")
+        self.assertNotEqual(created.id, other.id)
+
+
 if __name__ == "__main__":
     unittest.main()

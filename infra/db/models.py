@@ -11,12 +11,17 @@ class Base(DeclarativeBase):
 
 
 class Chat(Base):
-    """Per-Telegram-chat model selection and dialogue session state."""
+    """One dialogue session of a Telegram chat (SPEC §11).
+
+    A chat row per session: `/reset` inserts a new row, so the same `tg_chat_id` can appear
+    several times and the row with the highest `id` is the current session.
+    """
 
     __tablename__ = "chats"
+    __table_args__ = (Index("ix_chats_tg_chat_id_id", "tg_chat_id", "id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    tg_chat_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    tg_chat_id: Mapped[int] = mapped_column(Integer, nullable=False)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     model_code: Mapped[str] = mapped_column(Text, nullable=False)
     max_context_messages: Mapped[int] = mapped_column(

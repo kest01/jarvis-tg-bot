@@ -204,5 +204,28 @@ class DialogueServiceTest(unittest.TestCase):
         self.assertEqual(len(llm.calls), 1)
 
 
+class DialogueAfterResetTest(unittest.TestCase):
+    def test_reply_after_reset_does_not_include_previous_session_messages(self) -> None:
+        repository = FakeChatRepository()
+        llm = FakeLLMClient(replies=[_reply("Old answer"), _reply("New answer")])
+        service = DialogueService(llm=llm, repository=repository, model="m", max_tokens=10)
+
+        _answer(service, "Old question")
+        asyncio.run(repository.start_new_session(555, 234436619, "m"))
+        _answer(service, "New question")
+
+        self.assertEqual(
+            llm.calls[1]["messages"],
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": "New question"},
+            ],
+        )
+        self.assertEqual(
+            [(m["role"], m["chat_id"]) for m in repository.messages],
+            [("user", 1), ("assistant", 1), ("user", 2), ("assistant", 2)],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
